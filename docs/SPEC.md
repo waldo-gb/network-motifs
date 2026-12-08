@@ -1,0 +1,140 @@
+# Network Motif Explorer — Specification
+
+Lightweight single-page app (Vite + TypeScript, no backend, no UI framework).
+Libraries: `uplot` (plots), `katex` (math). Everything runs in the browser.
+
+## 1. Model
+
+Up to **5 nodes** (species). Edges are directed regulations `from → to`, with a
+`sign` (`act` = activation arrow, `inh` = inhibition bar) and a `kind`
+(`hill` or `linear`). Self-loops are allowed (autoregulation). At most one edge
+per ordered pair (from, to).
+
+Each node `Y` has: `beta` (max production), `alpha` (degradation rate),
+`basal` (leak production), `x0` (initial condition), `logic` (`AND` | `OR`).
+
+### External input
+
+`I(t)` is an external signal that regulates the designated **input node**
+through an implicit edge (`model.input.edge`, same fields as a normal edge minus
+from/to). The input edge participates in the input node's logic like any other
+regulator. Default input node = first node; default output node = last node.
+The **output node** is only a designation (highlighted in plots, used by the
+dose-response sweep); it adds no variable.
+
+Input signal shapes (`model.input.signal`), all with `level` ≥ 0:
+- `constant`: I(t) = level  (**default**)
+- `step`:     I(t) = 0 for t < tOn, level for t ≥ tOn
+- `pulse`:    I(t) = level for tOn ≤ t < tOff, else 0
+- `sine`:     I(t) = level · (1 + sin(2π t / period)) / 2   (stays ≥ 0)
+
+### Regulation functions (per edge e with regulator concentration x ≥ 0)
+
+Negative x is clamped to 0 before evaluating (prevents NaN for fractional n).
+
+| kind   | sign | term | role |
+|--------|------|------|------|
+| hill   | act  | a_e(x) = xⁿ / (Kⁿ + xⁿ) | production factor |
+| hill   | inh  | r_e(x) = Kⁿ / (Kⁿ + xⁿ) = 1/(1+(x/K)ⁿ) | production factor |
+| linear | act  | l_e(x) = x / K | production factor (unbounded) |
+| linear | inh  | mass-action removal: −k_e · x · Y | separate sink term, NOT in F |
+
+### Node equation
+
+```
+dY/dt = basal_Y + beta_Y · F_Y − alpha_Y · Y − Σ_{linear inh e→Y} k_e · x_e · Y
+```
+
+Let A = set of activating production factors (hill act + linear act) into Y,
+R = set of hill-inhibition factors into Y (input edge included if it targets Y).
+
+- **AND**: F = Π_{A} a · Π_{R} r
+- **OR**:  F = (1/|A|) · Σ_{A} a · Π_{R} r   if |A| > 0;  F = Π_{R} r if |A| = 0
+- No production regulators at all (A and R empty): F = 1 (constitutive).
+
+Parameter symbols (LaTeX): `\beta_{Y}`, `\alpha_{Y}`, `b_{Y}` (basal),
+`K_{XY}`, `n_{XY}`, `k_{XY}` for edge X→Y; for the input edge use `I` as the
+source label (e.g. `K_{IX}`). Node labels are user-editable short strings
+(default X, Y, Z, W, V).
+
+## 2. Numerics
+
+- Integrator: Dormand–Prince RK5(4) (DOPRI5) with adaptive step, rtol 1e-6,
+  atol 1e-9 (defaults, configurable), `hmax` = tEnd/50, and for `sine`
+  input hmax ≤ period/20.
+- Discontinuities: integrate piecewise, stopping exactly at `tOn` / `tOff`.
+- Output on a uniform grid of `nPoints` (default 500) via dense output
+  (DOPRI5 continuous extension) or by stepping exactly to grid points.
+- Guardrails: max 200 000 steps; if the step size underflows or values become
+  non-finite, stop and return `{ ok: false, error }` with partial data.
+  Fallback for stiffness is NOT required in v1, but the error message should
+  say "possibly stiff — try smaller n or larger rates".
+- **Dose–response sweep**: for each input level on a log grid
+  (default 1e-2 … 1e2, 40 points, constant input), run to steady state
+  (stop when max |dY/dt| < 1e-8·(1+max|Y|) or t > tMax). Do a forward sweep
+  (low→high, each run starting from the previous steady state) and a backward
+  sweep (high→low) to reveal hysteresis/bistability. Return both curves for the
+  output node (and all nodes).
+
+## 3. Architecture / file ownership
+
+```
+src/model/types.ts      CONTRACT — owned by manager; do not change shape without asking
+src/model/defaults.ts   math agent: factory fns, defaults, presets
+src/math/*.ts           math agent: rhs builder, latex, solver, simulate, sweep, serialize
+src/api.ts              math agent implements the API declared in types.ts (MathApi)
+tests/*.test.ts         math agent: vitest unit tests
+src/ui/*.ts, src/main.ts, index.html, src/styles.css   frontend agent
+```
+
+The UI imports math only through `src/api.ts`.
+
+## 4. UI
+
+Layout (desktop, ≥ 1200 px): left = **Motif editor** (SVG canvas + palette);
+right = **Analysis** (equations, parameter sliders, time-course plot,
+dose–response plot). Analysis panel is empty/disabled until **Finalize**.
+
+Editor:
+- Palette with draggable chips: **Node**, **Activation →**, **Inhibition ⊣**.
+- Drag Node chip onto canvas → creates node (max 5; chip disabled at 5).
+- Drag Activation/Inhibition chip onto a node = source, then drag to the target
+  node (rubber-band line follows cursor) — or select the edge tool and drag
+  node→node. Dropping on the same node makes a self-loop (rendered as a loop).
+- Edges render as arrowhead (act) or flat bar (inh). Curved when a reverse edge
+  exists so both are visible.
+- Nodes draggable to reposition. Click to select; Delete/Backspace removes node
+  or edge. Double-click a node to rename. Click an edge to toggle sign/kind in
+  a small inspector.
+- Input marker (I → node) and output marker on nodes; selectors in a toolbar
+  to reassign input/output to any node.
+- Presets dropdown, Save JSON, Load JSON, Clear.
+- **Finalize** builds the model and opens analysis. Editing the topology after
+  finalizing marks analysis stale ("Re-finalize" button); parameter values are
+  preserved for edges/nodes that still exist.
+
+Analysis:
+- Equations rendered with KaTeX, toggle "symbolic / with numbers". The numeric
+  form updates live when sliders move.
+- Parameter panel grouped by node and edge: slider + numeric input per
+  parameter (log-scale sliders for K, β, α, k, level; linear for n 1–8 and x0).
+  Per-node AND/OR toggle, per-edge kind toggle (hill/linear).
+- Input panel: signal type (constant default), level, tOn, tOff, period;
+  input node + output node selectors.
+- Simulation settings: tEnd, nPoints.
+- Time-course plot (uPlot): all nodes + I(t) (dashed), output node emphasized,
+  legend toggles series. Re-simulates on every input change, throttled with
+  requestAnimationFrame.
+- Dose-response plot: output steady state vs input level (log x), forward and
+  backward curves; computed on button press (or debounced live if fast).
+- Export: CSV of time course, PNG of each plot.
+
+## 5. Presets (math agent defines, frontend lists)
+
+- Simple regulation (X → Y)
+- Negative autoregulation (X → Y, Y ⊣ Y)
+- Positive autoregulation (X → Y, Y → Y, n=4)
+- Coherent FFL type 1, AND (X→Y, X→Z, Y→Z, Z AND) — sign-sensitive delay
+- Incoherent FFL type 1 (X→Y, X→Z, Y⊣Z) — pulse generator
+- Repressilator (3 nodes, cyclic ⊣, n=3) — oscillator
+- Toggle switch (X ⊣ Y, Y ⊣ X, n=2) — bistable
