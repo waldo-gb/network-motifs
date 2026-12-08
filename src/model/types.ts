@@ -128,4 +128,10 @@ export interface MathApi {
   toJSON(motif: Motif): string;
   fromJSON(text: string): Motif;                                   // throws Error with readable message
   toCSV(motif: Motif, result: SimResult): string;                  // header: t,I,<labels...>
+  sweepToCSV(motif: Motif, result: SweepResult): string;           // header: I,<label>_fwd,<label>_bwd,... ; cells escaped vs formula injection
+
+  // LaTeX helpers so UI parameter labels match the equations exactly
+  texLabel(label: string): string;                                 // escaped node label, e.g. "X" or "\mathrm{X1}"
+  texParam(sym: 'beta' | 'alpha' | 'basal' | 'x0', label: string): string;      // e.g. \beta_{Y}
+  texEdgeParam(sym: 'K' | 'n' | 'k', fromLabel: string, toLabel: string): string; // e.g. K_{XY}; fromLabel 'I' for input edge
 }
