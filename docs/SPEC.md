@@ -138,3 +138,56 @@ Analysis:
 - Incoherent FFL type 1 (X→Y, X→Z, Y⊣Z) — pulse generator
 - Repressilator (3 nodes, cyclic ⊣, n=3) — oscillator
 - Toggle switch (X ⊣ Y, Y ⊣ X, n=2) — bistable
+
+## 6. v2 changes
+
+### 6.1 Up to 10 nodes
+`MAX_NODES = 10`. Default labels in order: X, Y, Z, W, V, A, B, C, D, E
+(next free; "I" stays reserved). A 10-color colorblind-aware palette whose first
+5 colors are the current Okabe–Ito ones. Editor, equations, parameter panel
+(collapsible groups per node/edge) and plots must stay usable at 10 nodes and
+dense edge sets.
+
+### 6.2 Generalized parameter sweep (replaces the input-only dose–response panel)
+Any applicable parameter (`api.listParams`) can be swept. Default parameter is
+the input level when an input exists, otherwise the first node's β.
+
+**Range defaults** (editable min/max/points, log/linear toggle):
+- log-scale params (β, α, K, k, level, period): 0.1× – 10× the current value;
+  if the current value is 0 (e.g. basal), use slider bounds 1e-3 – 1e1 (log).
+- n: linear 1 – 6 (clamped to the hard range (0, 20]).
+- x0, tOn, tOff: linear 0 – max(2·value, 10), within [0, tEnd] for times.
+- basal: log 1e-3 – max(10·value, 1).
+Every swept value must lie in [hardMin, hardMax] (the validation limits);
+paramSweep returns ok:false with a readable message otherwise.
+
+**Modes** (user-selectable):
+1. `steady` — steady state vs parameter, constant input at `signal.level`,
+   forward (ascending) and backward (descending) continuation exactly like the
+   existing sweep, same per-component relative convergence test, step budget
+   per point, `converged` flags. Only for `steadyApplicable` params.
+2. `metrics` — for each value run the normal time course (current signal type
+   and sim settings) and compute per node: final, peak, tPeak, trough, t50,
+   overshoot (definitions in types.ts `NodeMetrics`). `tRef` = tOn for
+   step/pulse, else 0. Metric values come from the uniform output grid
+   (t50 linearly interpolated between grid points).
+3. `overlay` — full time courses for 2–12 values (default 6), overlaid.
+
+Each sweep point works on a deep copy of the motif with the parameter set; the
+user's motif is never mutated. Failures at one point (`ok:false` from
+simulate) give NaN entries for that point and a summary error/warning string,
+not a failed sweep, unless every point fails.
+
+**UI**: the bottom-right "Parameter sweep" panel has a parameter dropdown
+(grouped, showing current value), a mode switch (Steady state / Metrics /
+Overlay), min/max/points, log/linear, Run, and an optional auto re-run when
+fast. Every parameter slider gets a small sweep button that selects that
+parameter in the panel and scrolls to it.
+- Steady: forward solid / backward dashed vs parameter for the output node
+  (optionally all nodes); hysteresis note; unconverged-point note.
+- Metrics: metric dropdown (final, peak, t50, …) and node choice (output or all),
+  plotted vs parameter.
+- Overlay: one curve per value for the chosen node (output default), a
+  sequential color ramp with a legend showing the values; current parameter
+  value highlighted if within range.
+- Log/linear y-axis toggle; CSV (`api.paramSweepToCSV`) and PNG export.
