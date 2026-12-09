@@ -149,10 +149,10 @@ export interface ParamSweepOptions {
 export interface NodeMetrics {
   final: number[];         // y(tEnd)
   peak: number[];          // max_t y
-  tPeak: number[];         // time of the max
+  tPeak: number[];         // first time y ≥ peak·(1 − 1e-6) (well-defined on flat plateaus)
   trough: number[];        // min_t y over t ≥ tRef
-  t50: number[];           // response time: first t ≥ tRef where y crosses midway between y(tRef) and final, minus tRef; NaN if never
-  overshoot: number[];     // (peak − final) / max(|final|, 1e-12), ≥ 0
+  t50: number[];           // response time: first t ≥ tRef where y crosses midway between y(tRef) and the reference value y(tTarget), minus tRef; NaN if never
+  overshoot: number[];     // (peak − y(tTarget)) / max(|y(tTarget)|, 1e-12), ≥ 0  (peak taken over [tRef, tTarget])
 }
 
 export interface ParamSweepResult {
@@ -167,7 +167,8 @@ export interface ParamSweepResult {
   converged?: { forward: boolean[]; backward: boolean[] };
   // mode 'metrics'
   metrics?: Record<NodeId, NodeMetrics>;
-  tRef?: number;           // reference time used for t50/trough (tOn for step/pulse, else 0)
+  tRef?: number;           // reference time used for t50/trough (tOn for step/pulse, else 0); y(tRef) is the exact state, not interpolated
+  tTarget?: number;        // time of the reference 'response' value for t50/overshoot: tOff for pulse (in-pulse plateau), else tEnd
   // mode 'overlay' (one full time course per value)
   runs?: SimResult[];
 }

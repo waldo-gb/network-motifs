@@ -10,7 +10,7 @@
 import type { MotifNode, NodeId, Sign } from '../model/types';
 import { store, MAX_NODES } from './store';
 import { h, s } from './dom';
-import { nodeColor, INPUT_COLOR } from './colors';
+import { nodeColor, nodeDash, INPUT_COLOR } from './colors';
 import { NODE_R, END_PAD, edgePath, selfLoopPath, rubberPath, type Pt } from './geometry';
 import { createPalette } from './palette';
 import { createInspector } from './inspector';
@@ -248,7 +248,8 @@ export function createEditor(): Editor {
       g.append(s('title', { text: `${n.label}${isOut ? ' (output)' : ''}${m.input.nodeId === n.id ? ' (input)' : ''}` }));
       if (selected) g.append(s('circle', { class: 'sel-ring', r: NODE_R + (isOut ? 11 : 6) }));
       if (isOut) g.append(s('circle', { class: 'out-ring', r: NODE_R + 5 }));
-      g.append(s('circle', { class: 'body', r: NODE_R, fill: color, stroke: color }));
+      const dash = nodeDash(m, n.id);
+      g.append(s('circle', { class: 'body', r: NODE_R, fill: color, stroke: color, 'stroke-dasharray': dash ? dash.join(' ') : undefined }));
       g.append(s('text', { class: 'label', 'text-anchor': 'middle', dy: '0.35em', text: n.label }));
       if (isOut) g.append(s('text', { class: 'out-label', 'text-anchor': 'middle', y: NODE_R + 20, text: 'output' }));
       gNodes.append(g);

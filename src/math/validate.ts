@@ -16,6 +16,35 @@ export const LIMITS = {
   sineCyclesMax: 5000,
 };
 
+/**
+ * Inclusive value ranges for every numeric model parameter. validate() and the
+ * parameter sweep (listParams hardMin/hardMax) both use this table.
+ * Signal times are additionally limited to [0, tEnd] when swept.
+ * Sine period also needs tEnd/period ≤ LIMITS.sineCyclesMax.
+ */
+export const PARAM_LIMITS = {
+  beta: [0, 1e6],
+  alpha: [0, 1e6],
+  basal: [0, 1e6],
+  x0: [0, 1e6],
+  K: [1e-9, 1e6],
+  n: [1e-3, LIMITS.nMax],
+  k: [0, 1e6],
+  level: [0, 1e6],
+  tOn: [0, LIMITS.tEndMax],
+  tOff: [0, LIMITS.tEndMax],
+  period: [0, 1e6], // lower bound is really tEnd / sineCyclesMax (and > 0)
+} as const satisfies Record<string, readonly [number, number]>;
+export type LimitedParam = keyof typeof PARAM_LIMITS;
+
+/** Problem with a parameter value, or null if it is within PARAM_LIMITS. */
+export function rangeProblem(key: LimitedParam, v: unknown): string | null {
+  const [lo, hi] = PARAM_LIMITS[key];
+  if (!isNum(v)) return `must be a finite number`;
+  if (v < lo || v > hi) return `must be between ${lo} and ${hi} (got ${v})`;
+  return null;
+}
+
 /** Problem with an id, or null if it is acceptable. */
 export function idProblem(id: unknown): string | null {
   if (typeof id !== 'string' || !ID_RE.test(id)) return 'must be 1–32 characters from A–Z, a–z, 0–9, "_" or "-"';
@@ -54,9 +83,8 @@ export function validate(motif: Motif): ValidationIssue[] {
     const lp = labelProblem(nd.label);
     if (lp) err(`Node label ${JSON.stringify(nd.label)} ${lp}.`);
     for (const key of ['beta', 'alpha', 'basal', 'x0'] as const) {
-      const v = nd[key];
-      if (!isNum(v)) err(`${name}: ${key} must be a finite number.`);
-      else if (v < 0) err(`${name}: ${key} must be ≥ 0 (got ${v}).`);
+      const p = rangeProblem(key, nd[key]);
+      if (p) err(`${name}: ${key} ${p}.`);
     }
     if (nd.logic !== 'AND' && nd.logic !== 'OR') err(`${name}: logic must be "AND" or "OR".`);
     if (isNum(nd.alpha) && nd.alpha === 0) warn(`${name}: degradation α = 0 — the node may grow without bound.`);
@@ -90,14 +118,20 @@ export function validate(motif: Motif): ValidationIssue[] {
     const s = inp.signal;
     if (!s || !['constant', 'step', 'pulse', 'sine'].includes(s.type)) err('Input signal type must be constant, step, pulse or sine.');
     else {
-      if (!isNum(s.level) || s.level < 0) err('Input level must be a finite number ≥ 0.');
-      if ((s.type === 'step' || s.type === 'pulse') && !isNum(s.tOn)) err('Input tOn must be a finite number.');
+      const lp = rangeProblem('level', s.level);
+      if (lp) err(`Input level ${lp}.`);
+      if (s.type === 'step' || s.type === 'pulse') {
+        const p = rangeProblem('tOn', s.tOn);
+        if (p) err(`Input tOn ${p}.`);
+      }
       if (s.type === 'pulse') {
-        if (!isNum(s.tOff)) err('Input tOff must be a finite number.');
+        const p = rangeProblem('tOff', s.tOff);
+        if (p) err(`Input tOff ${p}.`);
         else if (isNum(s.tOn) && s.tOff <= s.tOn) warn('Pulse tOff ≤ tOn — the pulse is empty (I = 0 throughout).');
       }
       if (s.type === 'sine') {
-        if (!isNum(s.period) || s.period <= 0) err('Sine period must be > 0.');
+        const pp = rangeProblem('period', s.period);
+        if (pp || !(s.period > 0)) err(`Sine period ${pp ?? 'must be > 0'}.`);
         else if (isNum(motif?.sim?.tEnd) && motif.sim.tEnd / s.period > LIMITS.sineCyclesMax)
           err('sine period too short for tEnd (would need too many steps)');
       }
@@ -130,8 +164,10 @@ function checkEdgeParams(
   if (e.sign !== 'act' && e.sign !== 'inh') err(`${name}: sign must be "act" or "inh".`);
   if (e.kind !== 'hill' && e.kind !== 'linear') err(`${name}: kind must be "hill" or "linear".`);
   const linInh = e.kind === 'linear' && e.sign === 'inh';
-  if (!linInh && (!isNum(e.K) || e.K <= 0)) err(`${name}: K must be > 0.`);
-  if (e.kind === 'hill' && (!isNum(e.n) || e.n <= 0 || e.n > LIMITS.nMax))
-    err(`${name}: Hill coefficient n must be > 0 and ≤ ${LIMITS.nMax}.`);
-  if (linInh && (!isNum(e.k) || e.k < 0)) err(`${name}: rate k must be ≥ 0.`);
+  const pK = linInh ? null : rangeProblem('K', e.K);
+  if (pK) err(`${name}: K ${pK}.`);
+  const pn = e.kind === 'hill' ? rangeProblem('n', e.n) : null;
+  if (pn) err(`${name}: Hill coefficient n ${pn}.`);
+  const pk = linInh ? rangeProblem('k', e.k) : null;
+  if (pk) err(`${name}: rate k ${pk}.`);
 }

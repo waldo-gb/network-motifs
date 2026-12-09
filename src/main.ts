@@ -24,7 +24,7 @@ function mount(root: HTMLElement): void {
       'header',
       { class: 'app-bar' },
       h('h1', {}, h('span', { class: 'logo', 'aria-hidden': 'true' }, '⊣'), 'Network Motif Explorer'),
-      h('span', { class: 'muted small' }, 'Design a regulatory motif (≤ 5 nodes), finalize it, and explore its ODE dynamics.'),
+      h('span', { class: 'muted small' }, 'Design a regulatory motif (≤ 10 nodes), finalize it, and explore its ODE dynamics.'),
     ),
     h('main', { class: 'panes' }, editorPane, createAnalysis()),
   );

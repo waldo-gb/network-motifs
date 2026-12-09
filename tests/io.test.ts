@@ -13,6 +13,15 @@ describe('factories', () => {
     }
     expect(labels).toEqual(['X', 'Y', 'Z', 'W', 'V']);
     expect(new Set(m.nodes.map((n) => n.id)).size).toBe(5);
+    const more: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const n = api.createNode(m, 0, 0);
+      m.nodes.push(n);
+      more.push(n.label);
+    }
+    expect(more).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(api.validate(m).filter((i) => i.level === 'error')).toEqual([]);
+    m.nodes.splice(5);
     // removing Y frees its label; ids never repeat
     const removed = m.nodes.splice(1, 1)[0];
     const n = api.createNode(m, 0, 0);
@@ -35,9 +44,13 @@ describe('factories', () => {
 });
 
 describe('validate', () => {
-  it('flags > 5 nodes', () => {
-    const m = motif(['a', 'b', 'c', 'd', 'e', 'f'].map((id) => node(id, id.toUpperCase())));
-    expect(api.validate(m).some((i) => i.level === 'error' && /Too many nodes/.test(i.message))).toBe(true);
+  it('allows 10 nodes and flags 11', () => {
+    const ids = 'abcdefghijk'.split('');
+    const labels = ['X', 'Y', 'Z', 'W', 'V', 'A', 'B', 'C', 'D', 'E', 'F'];
+    const m10 = motif(ids.slice(0, 10).map((id, i) => node(id, labels[i])));
+    expect(api.validate(m10).filter((i) => i.level === 'error')).toEqual([]);
+    const m = motif(ids.map((id, i) => node(id, labels[i])));
+    expect(api.validate(m).some((i) => i.level === 'error' && /Too many nodes: 11 \(maximum is 10\)/.test(i.message))).toBe(true);
   });
   it('flags duplicate edges', () => {
     const m = motif([node('a', 'X'), node('b', 'Y')], [edge('e1', 'a', 'b'), edge('e2', 'a', 'b', { sign: 'inh' })]);
@@ -47,9 +60,9 @@ describe('validate', () => {
     expect(api.validate(motif([])).some((i) => /no nodes/.test(i.message))).toBe(true);
     const m = motif([node('a', 'X', { alpha: -1 })], [edge('e1', 'a', 'zz'), edge('e2', 'a', 'a', { K: 0 })]);
     const msgs = api.validate(m).map((i) => i.message).join('\n');
-    expect(msgs).toMatch(/alpha must be ≥ 0/);
+    expect(msgs).toMatch(/alpha must be between 0 and 1000000 \(got -1\)/);
     expect(msgs).toMatch(/missing node/);
-    expect(msgs).toMatch(/K must be > 0/);
+    expect(msgs).toMatch(/K must be between 1e-9 and 1000000/);
   });
   it('accepts reverse edges and self-loops', () => {
     const m = motif([node('a', 'X'), node('b', 'Y')], [edge('e1', 'a', 'b'), edge('e2', 'b', 'a'), edge('e3', 'a', 'a')]);
@@ -86,7 +99,7 @@ describe('JSON', () => {
     expect(() => api.fromJSON('{"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"a","sign":"up"}]}')).toThrow(/sign must be one of/);
     expect(() => api.fromJSON('{"version":2,"nodes":[]}')).toThrow(/version/);
     expect(() => api.fromJSON('{"nodes":[{"id":"a"},{"id":"a"}]}')).toThrow(/duplicated/);
-    expect(() => api.fromJSON(JSON.stringify({ nodes: [1, 2, 3, 4, 5, 6].map((i) => ({ id: `n${i}` })) }))).toThrow(/maximum is 5/);
+    expect(() => api.fromJSON(JSON.stringify({ nodes: [...Array(11).keys()].map((i) => ({ id: `n${i}` })) }))).toThrow(/maximum is 10/);
     expect(() => api.fromJSON('{"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"a"},{"from":"a","to":"a"}]}')).toThrow(/one edge per ordered pair/);
   });
 });
@@ -169,7 +182,7 @@ describe('validation caps', () => {
   it('Hill n in (0, 20], including the input edge', () => {
     const m = base();
     m.edges[0].n = 20.5;
-    expect(errs(m)).toMatch(/n must be > 0 and ≤ 20/);
+    expect(errs(m)).toMatch(/n must be between 0.001 and 20/);
     m.edges[0].n = 20;
     m.input.edge.n = 0;
     expect(errs(m)).toMatch(/Input edge: Hill coefficient n/);
@@ -231,7 +244,7 @@ describe('fromJSON strictness', () => {
   });
   it('applies validate() caps', () => {
     expect(() => api.fromJSON(doc((d) => (d.sim.nPoints = 50000)))).toThrow(/nPoints/);
-    expect(() => api.fromJSON(doc((d) => (d.edges[0].n = 25)))).toThrow(/n must be > 0 and ≤ 20/);
+    expect(() => api.fromJSON(doc((d) => (d.edges[0].n = 25)))).toThrow(/n must be between 0.001 and 20/);
   });
   it('missing labels get the next free default label', () => {
     const m = api.fromJSON('{"nodes":[{"id":"a","label":"Y"},{"id":"b"}]}');

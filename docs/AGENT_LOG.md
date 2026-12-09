@@ -213,3 +213,143 @@ tsc, 67/67 (+1 skipped) tests and the build are clean. Sending the reviewer a re
   - after Re-finalize, the X equation gained the Z repression term;
   - the log-axis sweep shows no false hysteresis;
   - no console errors.
+
+---
+
+# v2: 10 nodes + generalized parameter sweep
+
+## 22. Manager → user (requirements)
+
+**[USER]**
+- Sweep output: **let the user choose**: steady state, time-course metrics, or overlaid time courses.
+- Range: **auto around the current value, editable**.
+- Picker: **dropdown plus a sweep button on each slider**.
+- Labels after X,Y,Z,W,V: **A, B, C, D, E**.
+
+## 23. Manager: spec + contract (commit c6a7684)
+
+- SPEC §6 added.
+- New types: `ParamRef`, `ParamInfo` (range defaults, hard limits, steadyApplicable), `ParamSweepOptions`, `NodeMetrics` (final, peak, tPeak, trough, t50, overshoot), `ParamSweepResult`.
+- New API: `listParams`, `getParam`, `setParam`, `paramSweep`, `paramSweepToCSV`.
+
+## 24. Manager → Math agent (v2 brief, condensed)
+
+> - MAX_NODES 10 and labels A..E; check perf at 10 nodes.
+> - listParams with the default ranges and hard limits from validate().
+> - One shared continuation core for steady sweeps; api.sweep becomes a wrapper with identical results.
+> - Metrics and overlay modes on deep copies; per-point failures become NaN plus a message.
+> - Tests: analytic β sweep, toggle β_X hysteresis, t50 ≈ ln2/α, I1-FFL overshoot, motif not mutated, every param's tex renders, CSV for all modes.
+
+## 25. Manager → Frontend agent (v2 brief, condensed)
+
+> - 10-color palette (first 5 unchanged); collapsible parameter groups; layout holds at 10 nodes.
+> - Sweep panel: grouped parameter dropdown, Steady/Metrics/Overlay modes, range defaults, log/linear x and y, run and auto re-run, CSV/PNG.
+> - Sweep button next to every slider.
+> - Browser-verify the toggle β_X hysteresis, I1-FFL metrics, NAR overlay, and the 11-node refusal.
+
+## 26. Math agent → Manager (v2 report, condensed)
+
+- 89 tests pass, 1 skipped; contract unchanged.
+- Perf at 10 nodes / 40 edges: simulate 0.38 ms; steady sweep (40 pts) 14.5 ms; metrics sweep 17 ms.
+- 10 nodes, labels A..E.
+- One `PARAM_LIMITS` table now feeds both validate() and listParams:
+  - β, α, b, x0, k, level ∈ [0, 1e6];
+  - K ∈ [1e-9, 1e6];
+  - n ∈ [1e-3, 20];
+  - times ∈ [0, 1e5].
+- New `params.ts` (listParams/get/set) and `paramSweep.ts` (3 modes). The steady-continuation core is shared, and `api.sweep` returns identical arrays.
+- Its decisions:
+  - tOn/tOff sweeps limited to [0, tEnd];
+  - negative tOn/tOff now a validation error;
+  - x0/tOn/tOff/period not steadyApplicable;
+  - signal symbols I_max, t_on, t_off, T_I;
+  - metric edge cases defined (t50 NaN on no response; interpolated y(tRef));
+  - api.sweep now gives NaN for failed points instead of failing the whole sweep.
+- Tests: analytic β sweep (<1e-6), toggle β_X hysteresis, t50 = ln2/α within 0.015, I1-FFL overshoot, no mutation, every param's tex renders, CSV for all modes.
+
+## 27. Manager → Frontend agent (relay)
+
+> Hard limits table; tOn/tOff are limited to t_end in sweeps; signal symbols I_max, t_on, t_off, T_I;
+> partial failures shown as warnings; Steady mode not applicable to x0, times or period.
+
+## 28. Frontend agent → Manager (v2 report, condensed)
+
+- New `src/ui/sweep.ts` and `sweepbus.ts`; the dose-response panel was removed.
+- 10-color palette (first 5 Okabe–Ito unchanged).
+- Collapsible parameter cards (auto-expanded when there are ≤3 nodes/edges); equations and legend scroll.
+- Sweep panel:
+  - grouped parameter dropdown showing "name = value";
+  - Steady/Metrics/Overlay (Steady disabled with a reason when not applicable);
+  - range defaults clamped to hard limits, with invalid ranges blocking Run and showing the reason;
+  - auto re-run;
+  - a fallback note when the parameter disappears;
+  - log/linear x and y; CSV/PNG.
+- A sweep button next to all 11 kinds of parameter control.
+- Browser-verified:
+  - 10 nodes, the 11th refused, 20 edges;
+  - toggle Steady vs β_X shows hysteresis (Δ 4.65 at β_X≈5.2);
+  - I1-FFL metrics (overshoot, t50);
+  - NAR overlay via a slider button, with the reference curve;
+  - CSV/PNG in all modes; no console errors.
+- Open items: no cancel for long synchronous sweeps; 1280 px layout not checked.
+
+## 29. Reviewer → Manager (v2 review, condensed)
+
+**Verdict: nothing blocks shipping.**
+
+Cross-checks:
+- Toggle β_X steady sweep vs brentq fixed points: 5.1e-8. True window 3.265–5.852; the split appears at exactly the grid points inside it.
+- Simple regulation β/α/K/n/b/K_I sweeps vs analytic: ≤1e-8.
+- Refactored api.sweep vs v1: ≤1.2e-7 (closer to analytic).
+- Overlay equals simulate() exactly.
+- 8–10-node random motifs: ≤4e-6 relative (7.7e-7 absolute).
+- Metrics vs a 200k-point SciPy reference: final 5e-7; peak 1.3e-3 (grid); t50 ≤0.3 grid steps.
+
+Findings:
+- A1 (minor): y(tRef) is interpolated across the switch-on kink, which biases trough and the t50 baseline.
+- A2 (design): t50 and overshoot are ill-defined for pulse inputs (final ≈ 0 makes overshoot ~1e10).
+- A3 (nit): tPeak is arbitrary on flat plateaus.
+- A4 (nit): diverging unconverged steady points (1e249) wreck the y autoscale.
+- A5: the spec conflicts on the default basal range.
+- B1 (minor): Run is silently a no-op after a param change invalidates the range; no "outdated" note.
+- B2 (minor): an auto re-run is dropped while a run is in flight.
+- B3 (minor): weak palette pairs (#44AA99 vs #009E73; deuteranopia #CC79A7/#44AA99).
+- B4: leftover window listeners.
+- B5: a misleading overlay note.
+- B6: hidden overlay series carry over between sweeps.
+- B7: the period field has no upper cap.
+
+## 30. User decisions (v2 review)
+
+**[USER]**
+- Pulse metrics: **measure t50 and overshoot against the in-pulse value y(tOff)**.
+- Diverging steady points: **show a gap plus a note**.
+- Palette: **better colors plus dashed lines for nodes 6–10**.
+
+Manager decisions on the nits:
+- tPeak = first time y ≥ peak·(1−1e-6).
+- Default basal range when basal = 0: 1e-3–10.
+- Contract comments updated: NodeMetrics t50/overshoot use y(tTarget); new `tTarget`.
+
+## 31. Math agent → Manager (v2 fix report, condensed)
+
+All of A1–A5 plus the null-param nit done; 94 pass, 1 skipped.
+- A1: simulate returns the exact solver state at breakpoints (internal option), so step troughs are now <1e-9.
+- A2: tTarget = tOff for pulses, else tEnd. I1-FFL pulse overshoot is within 1% of a fine-grid reference, and t50 within 1 grid step.
+- A3: tPeak = first time y ≥ peak − 1e-6·|peak|.
+- A4: a diverging point (non-finite or >1e12) becomes NaN with the note "N values diverge (shown as gaps)". Note that slow linear growth below 1e12 within tMax stays flagged unconverged instead.
+- A5: basal default 1e-3–10.
+- Perf unchanged.
+
+## 32. Frontend agent → Manager (v2 fix report, condensed)
+
+All of B1–B7 plus the tTarget note done.
+- Palette is Okabe–Ito ×5 + #56B4E9, #882255, #1A1A1A, #6F4E37, #332288. Minimum CIEDE2000 is 22.2 in normal vision and ≥10.9 under simulated CVD (worst was 3.5 before).
+- Nodes 6–10 are drawn dash-dot in plots, legends, PNG and the editor. I(t) is light gray dotted (old #555 collided with the wine color under deuteranopia).
+- Browser-checked: 10-node chain with dashes, I1-FFL pulse metrics note, and B1's blocked-run message and recovery. B2/B5/B6 were checked in code only.
+
+## 33. Manager: final v2 check
+
+- tsc, 94 tests (+1 skipped) and the build are clean.
+- In the browser (the user's dev server): toggle preset, then the "Sweep beta X" slider button, then Steady mode shows hysteresis (max Δ 4.65 at β_X = 5.22), matching the reviewer's true bistable window 3.27–5.85. No console errors.
+- README updated for 10 nodes and the parameter sweep.

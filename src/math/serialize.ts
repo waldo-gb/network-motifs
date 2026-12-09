@@ -1,5 +1,5 @@
 // JSON (de)serialization with validation, and CSV export.
-import type { EdgeParams, InputSignal, Motif, MotifEdge, MotifNode, SimResult, SweepResult } from '../model/types';
+import type { EdgeParams, InputSignal, Motif, MotifEdge, MotifNode, ParamSweepResult, SimResult, SweepResult } from '../model/types';
 import { idProblem, labelProblem, validate } from './validate';
 import { createEmptyMotif, DEFAULT_EDGE_PARAMS, DEFAULT_NODE_PARAMS, DEFAULT_SIGNAL, DEFAULT_SIM, MAX_NODES, NODE_LABELS } from '../model/defaults';
 
@@ -245,5 +245,54 @@ export function sweepToCSV(motif: Motif, result: SweepResult): string {
   result.levels.forEach((L, k) => {
     lines.push([L, ...nodes.flatMap((n) => [result.forward[n.id][k], result.backward[n.id][k]])].map(csvNum).join(','));
   });
+  return lines.join('\n') + '\n';
+}
+
+/** Nodes in CSV order: output node first, then the rest in node order. */
+function outputFirst(motif: Motif) {
+  const nodes = [...motif.nodes];
+  const out = nodes.findIndex((n) => n.id === motif.outputNodeId);
+  if (out > 0) nodes.unshift(...nodes.splice(out, 1));
+  return nodes;
+}
+
+const METRICS = ['final', 'peak', 'tPeak', 'trough', 't50', 'overshoot'] as const;
+
+/** Compact, unambiguous text for a swept value in a column name. */
+function valueTag(v: number): string {
+  return String(Number(v.toPrecision(6)));
+}
+
+/**
+ * CSV of a parameter sweep (output node first).
+ *  steady:  <param>,<label>_fwd,<label>_bwd,...
+ *  metrics: <param>,<label>_<metric>,...   (metrics: final, peak, tPeak, trough, t50, overshoot)
+ *  overlay: t,<label>@<value>,...          (one column per node and swept value)
+ */
+export function paramSweepToCSV(motif: Motif, result: ParamSweepResult): string {
+  const pname = result.param?.name || 'value';
+  const lines: string[] = [];
+  if (result.mode === 'steady') {
+    const nodes = outputFirst(motif).filter((n) => result.forward?.[n.id] && result.backward?.[n.id]);
+    lines.push([pname, ...nodes.flatMap((n) => [`${n.label}_fwd`, `${n.label}_bwd`])].map(csvText).join(','));
+    result.values.forEach((v, k) =>
+      lines.push([v, ...nodes.flatMap((n) => [result.forward![n.id][k], result.backward![n.id][k]])].map(csvNum).join(',')),
+    );
+  } else if (result.mode === 'metrics') {
+    const nodes = outputFirst(motif).filter((n) => result.metrics?.[n.id]);
+    lines.push([pname, ...nodes.flatMap((n) => METRICS.map((m) => `${n.label}_${m}`))].map(csvText).join(','));
+    result.values.forEach((v, k) =>
+      lines.push([v, ...nodes.flatMap((n) => METRICS.map((m) => result.metrics![n.id][m][k]))].map(csvNum).join(',')),
+    );
+  } else {
+    const runs = result.runs ?? [];
+    const nodes = outputFirst(motif).filter((n) => runs.some((r) => r.y[n.id]));
+    lines.push(['t', ...nodes.flatMap((n) => result.values.map((v) => `${n.label}@${valueTag(v)}`))].map(csvText).join(','));
+    let longest: number[] = [];
+    for (const r of runs) if (r.t.length > longest.length) longest = r.t;
+    longest.forEach((t, j) =>
+      lines.push([t, ...nodes.flatMap((n) => runs.map((r) => r.y[n.id]?.[j]))].map(csvNum).join(',')),
+    );
+  }
   return lines.join('\n') + '\n';
 }

@@ -1,12 +1,15 @@
 // Controls column of the Analysis panel: input signal, simulation settings,
 // per-node and per-edge parameters.
-import type { EdgeKind, EdgeParams, Logic, MotifEdge, MotifNode, Sign, SignalType } from '../model/types';
+import type { EdgeKind, EdgeParams, Logic, MotifEdge, MotifNode, ParamRef, Sign, SignalType } from '../model/types';
 import { h, segmented } from './dom';
 import { store } from './store';
 import { nodeColor, INPUT_COLOR } from './colors';
 import { paramControl, numberField, type Control } from './controls';
 import { nodeSelect } from './toolbar';
 import { api } from '../api';
+
+/** Validation limits (SPEC §6, math-side table). */
+const HARD_MAX = 1e6;
 
 const LOG = (zero = false) => ({ kind: 'log' as const, min: 1e-3, max: 1e3, zero });
 
@@ -26,8 +29,34 @@ export function createParamsPanel(): ParamsPanel {
   const changed = () => store.emit('params');
   const structural = () => store.emit('structure');
 
-  function card(title: Node | string, cls = '', ...body: (Node | null)[]): HTMLElement {
-    return h('section', { class: `card ${cls}` }, h('h3', { class: 'card-title' }, title), ...body);
+  // Collapsible cards; open/closed state survives rebuilds (keyed by node/edge id).
+  const openState = new Map<string, boolean>();
+  let groupDetails: { key: string; d: HTMLDetailsElement; group: 'node' | 'edge' }[] = [];
+
+  function card(key: string, defaultOpen: boolean, title: Node | string, cls = '', ...body: (Node | null)[]): HTMLElement {
+    const d = h('details', { class: `card collapsible ${cls}` });
+    d.open = openState.get(key) ?? defaultOpen;
+    d.addEventListener('toggle', () => openState.set(key, d.open));
+    d.append(h('summary', { class: 'card-title' }, title), h('div', { class: 'card-body' }, ...body));
+    if (cls === 'node-card' || cls === 'edge-card') groupDetails.push({ key, d, group: cls === 'node-card' ? 'node' : 'edge' });
+    return d;
+  }
+
+  function groupHeader(label: string, group: 'node' | 'edge', count: number): HTMLElement {
+    const mk = (text: string, open: boolean) => {
+      const b = h('button', { type: 'button', class: 'linkish', text, 'aria-label': `${text} ${label.toLowerCase()}` });
+      b.addEventListener('click', () => {
+        for (const g of groupDetails) if (g.group === group) g.d.open = open;
+      });
+      return b;
+    };
+    return h(
+      'div',
+      { class: 'group-head' },
+      h('h2', { class: 'group-title' }, `${label} (${count})`),
+      count ? mk('expand all', true) : null,
+      count ? mk('collapse all', false) : null,
+    );
   }
 
   function ctl(c: Control): HTMLElement {
@@ -35,7 +64,7 @@ export function createParamsPanel(): ParamsPanel {
     return c.el;
   }
 
-  function edgeParamControls(e: EdgeParams, src: string, dst: string): HTMLElement[] {
+  function edgeParamControls(e: EdgeParams, src: string, dst: string, ref: (key: 'K' | 'n' | 'k') => ParamRef): HTMLElement[] {
     const out: HTMLElement[] = [];
     if (e.kind === 'hill' || e.sign === 'act') {
       out.push(
@@ -50,7 +79,9 @@ export function createParamsPanel(): ParamsPanel {
               changed();
             },
             scale: LOG(),
-            strict: true,
+            lower: 1e-9,
+            upper: HARD_MAX,
+            sweep: ref('K'),
           }),
         ),
       );
@@ -68,8 +99,9 @@ export function createParamsPanel(): ParamsPanel {
               changed();
             },
             scale: { kind: 'linear', min: 0.5, max: 8, step: 0.1 },
+            lower: 1e-3,
             upper: 20,
-            strict: true,
+            sweep: ref('n'),
           }),
         ),
       );
@@ -87,6 +119,8 @@ export function createParamsPanel(): ParamsPanel {
               changed();
             },
             scale: LOG(true),
+            upper: HARD_MAX,
+            sweep: ref('k'),
           }),
         ),
       );
@@ -129,7 +163,10 @@ export function createParamsPanel(): ParamsPanel {
     const m = store.motif;
     const L = n.label;
     const tags = [m.input.nodeId === n.id ? 'input' : '', m.outputNodeId === n.id ? 'output' : ''].filter(Boolean);
+    const nref = (key: 'beta' | 'alpha' | 'basal' | 'x0'): ParamRef => ({ target: 'node', nodeId: n.id, key });
     return card(
+      `node:${n.id}`,
+      m.nodes.length <= 3,
       h('span', {}, h('span', { class: 'dot', style: `background:${nodeColor(m, n.id)}` }), `Node ${L}`, ...tags.map((t) => h('span', { class: `tag ${t}` }, t))),
       'node-card',
       h(
@@ -149,9 +186,9 @@ export function createParamsPanel(): ParamsPanel {
           },
         ),
       ),
-      ctl(paramControl({ tex: api.texParam('beta', L), name: `beta ${L}`, title: 'Maximal production rate', get: () => n.beta, set: (v) => ((n.beta = v), changed()), scale: LOG(true) })),
-      ctl(paramControl({ tex: api.texParam('alpha', L), name: `alpha ${L}`, title: 'Degradation / dilution rate', get: () => n.alpha, set: (v) => ((n.alpha = v), changed()), scale: LOG(true) })),
-      ctl(paramControl({ tex: api.texParam('basal', L), name: `basal ${L}`, title: 'Basal (leak) production; leftmost slider position = 0', get: () => n.basal, set: (v) => ((n.basal = v), changed()), scale: LOG(true) })),
+      ctl(paramControl({ tex: api.texParam('beta', L), name: `beta ${L}`, title: 'Maximal production rate', get: () => n.beta, set: (v) => ((n.beta = v), changed()), scale: LOG(true), upper: HARD_MAX, sweep: nref('beta') })),
+      ctl(paramControl({ tex: api.texParam('alpha', L), name: `alpha ${L}`, title: 'Degradation / dilution rate', get: () => n.alpha, set: (v) => ((n.alpha = v), changed()), scale: LOG(true), upper: HARD_MAX, sweep: nref('alpha') })),
+      ctl(paramControl({ tex: api.texParam('basal', L), name: `basal ${L}`, title: 'Basal (leak) production; leftmost slider position = 0', get: () => n.basal, set: (v) => ((n.basal = v), changed()), scale: LOG(true), upper: HARD_MAX, sweep: nref('basal') })),
       ctl(
         paramControl({
           tex: api.texParam('x0', L),
@@ -160,6 +197,8 @@ export function createParamsPanel(): ParamsPanel {
           get: () => n.x0,
           set: (v) => ((n.x0 = v), changed()),
           scale: { kind: 'linear', min: 0, max: () => Math.max(10, Math.ceil(n.x0 * 1.5)), step: 0.01 },
+          upper: HARD_MAX,
+          sweep: nref('x0'),
         }),
       ),
     );
@@ -170,6 +209,8 @@ export function createParamsPanel(): ParamsPanel {
     const a = store.node(e.from)!;
     const b = store.node(e.to)!;
     return card(
+      `edge:${e.id}`,
+      m.edges.length <= 3,
       h(
         'span',
         {},
@@ -182,7 +223,7 @@ export function createParamsPanel(): ParamsPanel {
       ),
       'edge-card',
       edgeToggles(e),
-      ...edgeParamControls(e, a.label, b.label),
+      ...edgeParamControls(e, a.label, b.label, (key) => ({ target: 'edge', edgeId: e.id, key })),
     );
   }
 
@@ -196,14 +237,14 @@ export function createParamsPanel(): ParamsPanel {
       const keep = new Set(Array.from(fields.children));
       controls = controls.filter((c) => !keep.has(c.el));
       fields.replaceChildren(
-        ctl(paramControl({ tex: '\\text{level}', name: 'input level', title: 'Input amplitude (leftmost = 0)', get: () => sig.level, set: (v) => ((sig.level = v), changed()), scale: LOG(true) })),
+        ctl(paramControl({ tex: 'I_{\\max}', name: 'input level', title: 'Input amplitude (leftmost = 0)', get: () => sig.level, set: (v) => ((sig.level = v), changed()), scale: LOG(true), upper: HARD_MAX, sweep: { target: 'signal', key: 'level' } })),
       );
       if (sig.type === 'step' || sig.type === 'pulse')
-        fields.append(ctl(paramControl({ tex: 't_{on}', name: 'input on time', get: () => sig.tOn, set: (v) => ((sig.tOn = v), changed()), scale: { kind: 'linear', min: 0, max: tMax, step: 0.01 } })));
+        fields.append(ctl(paramControl({ tex: 't_{\\mathrm{on}}', name: 'input on time', get: () => sig.tOn, set: (v) => ((sig.tOn = v), changed()), scale: { kind: 'linear', min: 0, max: tMax, step: 0.01 }, upper: 1e5, sweep: { target: 'signal', key: 'tOn' } })));
       if (sig.type === 'pulse')
-        fields.append(ctl(paramControl({ tex: 't_{off}', name: 'input off time', get: () => sig.tOff, set: (v) => ((sig.tOff = v), changed()), scale: { kind: 'linear', min: 0, max: tMax, step: 0.01 } })));
+        fields.append(ctl(paramControl({ tex: 't_{\\mathrm{off}}', name: 'input off time', get: () => sig.tOff, set: (v) => ((sig.tOff = v), changed()), scale: { kind: 'linear', min: 0, max: tMax, step: 0.01 }, upper: 1e5, sweep: { target: 'signal', key: 'tOff' } })));
       if (sig.type === 'sine')
-        fields.append(ctl(paramControl({ tex: 'T', name: 'input period', title: 'Period of the sine input', get: () => sig.period, set: (v) => ((sig.period = v), changed()), scale: LOG(), strict: true })));
+        fields.append(ctl(paramControl({ tex: 'T_{I}', name: 'input period', title: 'Period of the sine input', get: () => sig.period, set: (v) => ((sig.period = v), changed()), scale: LOG(), strict: true, upper: 1e6, sweep: { target: 'signal', key: 'period' } })));
     };
     renderFields();
     const inSel = nodeSelect('Input node', () => m.input.nodeId, (id) => store.setInputNode(id));
@@ -218,6 +259,8 @@ export function createParamsPanel(): ParamsPanel {
     };
     const hint = h('div', { class: 'muted small', text: eqHint[sig.type] });
     return card(
+      'input',
+      true,
       'Input signal I(t)',
       'input-card',
       h('div', { class: 'row2' }, inSel.el, outSel.el),
@@ -258,7 +301,7 @@ export function createParamsPanel(): ParamsPanel {
               h('span', { class: 'muted small' }, '\u00a0· input edge'),
             ),
             edgeToggles(m.input.edge),
-            ...edgeParamControls(m.input.edge, 'I', inNode.label),
+            ...edgeParamControls(m.input.edge, 'I', inNode.label, (key) => ({ target: 'inputEdge', key })),
           )
         : h('div', { class: 'muted small', text: 'No input node selected: I(t) affects nothing.' }),
     );
@@ -267,6 +310,8 @@ export function createParamsPanel(): ParamsPanel {
   function simCard(): HTMLElement {
     const sim = store.motif.sim;
     return card(
+      'sim',
+      true,
       'Simulation',
       'sim-card',
       ctl(
@@ -296,13 +341,17 @@ export function createParamsPanel(): ParamsPanel {
   function rebuild(): void {
     controls = [];
     selects = [];
+    groupDetails = [];
     const m = store.motif;
+    // forget state of removed nodes/edges
+    const live = new Set(['input', 'sim', ...m.nodes.map((n) => `node:${n.id}`), ...m.edges.map((e) => `edge:${e.id}`)]);
+    for (const k of [...openState.keys()]) if (!live.has(k)) openState.delete(k);
     el.replaceChildren(
       inputCard(),
       simCard(),
-      h('h2', { class: 'group-title' }, 'Nodes'),
+      groupHeader('Nodes', 'node', m.nodes.length),
       ...m.nodes.map(nodeCard),
-      h('h2', { class: 'group-title' }, 'Edges'),
+      groupHeader('Edges', 'edge', m.edges.length),
       ...(m.edges.length ? m.edges.map(edgeCard) : [h('p', { class: 'muted small', text: 'No edges.' })]),
     );
   }

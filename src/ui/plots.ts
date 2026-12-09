@@ -1,8 +1,8 @@
-// uPlot wrappers for the time-course and dose–response plots.
+// uPlot wrappers for the time-course and parameter-sweep plots.
 import uPlot from 'uplot';
-import type { Motif, SimResult, SweepResult } from '../model/types';
+import type { Motif, SimResult } from '../model/types';
 import { h, fmt } from './dom';
-import { nodeColor, INPUT_COLOR } from './colors';
+import { nodeColor, nodeDash, PLOT_INPUT_COLOR, PLOT_INPUT_DASH } from './colors';
 import { exportPlotPng, type LegendItem } from './export';
 
 const AXIS_STROKE = '#4a4f57';
@@ -66,6 +66,17 @@ abstract class BasePlot {
       const { xSeries, ...rest } = base;
       const opts: uPlot.Options = {
         ...rest,
+        legend: {
+          ...(rest.legend ?? {}),
+          // show each series' dash pattern in the legend marker (dotted for short dashes)
+          markers: {
+            width: 2,
+            dash: (u: uPlot, i: number) => {
+              const d = u.series[i]?.dash;
+              return !d || !d.length ? 'solid' : d[0] <= 2 ? 'dotted' : 'dashed';
+            },
+          },
+        },
         width: this.width(),
         height: this.height,
         series: [
@@ -164,12 +175,13 @@ export class TimeCoursePlot extends BasePlot {
       key: nd.id,
       label: nd.id === m.outputNodeId ? `${nd.label} (output)` : nd.label,
       color: nodeColor(m, nd.id),
+      dash: nodeDash(m, nd.id),
       width: nd.id === m.outputNodeId ? 3 : 1.6,
     }));
     const cols = [r.t.slice(), ...m.nodes.map((nd) => sanitize(r.y[nd.id], n))];
     // I(t) only matters (and is only plotted) when some node receives it.
     if (m.input.nodeId) {
-      specs.push({ key: '__I', label: 'I(t)', color: INPUT_COLOR, width: 1.4, dash: [6, 4], scale: 'I' });
+      specs.push({ key: '__I', label: 'I(t)', color: PLOT_INPUT_COLOR, width: 1.6, dash: PLOT_INPUT_DASH, scale: 'I' });
       cols.push(sanitize(r.input, n));
     }
     const data = cols as uPlot.AlignedData;
@@ -187,59 +199,81 @@ function positiveOnly(a: (number | null)[]): (number | null)[] {
   return a.map((v) => (v !== null && v > 0 ? v : null));
 }
 
-export class DoseResponsePlot extends BasePlot {
-  showAll = false;
-  private logY = false;
+function logAxisValues(_u: uPlot, splits: number[]): string[] {
+  // label decades only (uPlot also emits 2..9 × 10^k minor splits on log scales)
+  return splits.map((v) => (v > 0 && Math.abs(Math.log10(v) - Math.round(Math.log10(v))) < 1e-9 ? fmt(v, 2) : ''));
+}
+
+function xRangeLin(_u: uPlot, min: number | null, max: number | null): uPlot.Range.MinMax {
+  if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
+  if (max - min < 1e-12) return [min - 0.5, max + 0.5];
+  return [min, max];
+}
+
+export interface XYConfig {
+  title: string;
+  xLabel: string;
+  yLabel: string;
+  xLog: boolean;
+  yLog: boolean;
+}
+
+export interface XYSeries {
+  key: string;
+  label: string;
+  color: string;
+  width: number;
+  dash?: number[];
+  points?: boolean;
+  data: number[];
+}
+
+/** Generic x–y line plot with optional log axes (used by the parameter-sweep panel). */
+export class XYPlot extends BasePlot {
+  private cfg: XYConfig = { title: '', xLabel: 'x', yLabel: 'y', xLog: false, yLog: false };
+  private cfgSig = '';
 
   constructor() {
-    super(280, 'Dose–response');
+    super(290, 'Parameter sweep');
   }
 
   protected options() {
+    const c = this.cfg;
     return {
-      xSeries: { label: 'level' } as uPlot.Series,
+      xSeries: { label: c.xLabel } as uPlot.Series,
       scales: {
-        x: { time: false, distr: 3 as const },
-        y: this.logY ? { distr: 3 as const, log: 10 as const, range: yRangeLog } : { range: yRange },
+        x: c.xLog ? { time: false, distr: 3 as const, log: 10 as const } : { time: false, range: xRangeLin },
+        y: c.yLog ? { distr: 3 as const, log: 10 as const, range: yRangeLog } : { range: yRange },
       },
-      axes: [axis('input level (constant I)'), this.logY
-          ? axis('steady state (log)', {
-              size: 58,
-              // label decades only (uPlot also emits 2..9 × 10^k minor splits on log scales)
-              values: (_u: uPlot, splits: number[]) =>
-                splits.map((v) => (Math.abs(Math.log10(v) - Math.round(Math.log10(v))) < 1e-9 ? fmt(v, 2) : '')),
-            })
-          : axis('steady state')],
+      axes: [
+        axis(c.xLabel, c.xLog ? { values: logAxisValues } : {}),
+        axis(c.yLog ? `${c.yLabel} (log)` : c.yLabel, c.yLog ? { size: 58, values: logAxisValues } : { size: 52 }),
+      ],
       legend: { live: true },
-      cursor: { drag: { x: false, y: false } },
+      cursor: { drag: { x: true, y: false } },
     };
   }
 
-  setLogY(on: boolean): void {
-    if (on === this.logY) return;
-    this.logY = on;
-    this.clear(); // scale distribution changes require a fresh chart
-  }
-
-  update(m: Motif, r: SweepResult): void {
-    const n = r.levels.length;
-    const tf = this.logY ? positiveOnly : (a: (number | null)[]) => a;
-    const ids = this.showAll ? m.nodes.map((nd) => nd.id) : m.outputNodeId ? [m.outputNodeId] : [];
-    const specs: SeriesSpec[] = [];
-    const data: (number | null)[][] = [];
-    for (const id of ids) {
-      const nd = m.nodes.find((x) => x.id === id);
-      if (!nd || !r.forward[id]) continue;
-      const color = nodeColor(m, id);
-      const w = id === m.outputNodeId ? 2.5 : 1.5;
-      specs.push({ key: `${id}:f`, label: `${nd.label} forward`, color, width: w, points: true });
-      specs.push({ key: `${id}:b`, label: `${nd.label} backward`, color, width: w, dash: [7, 5], points: true });
-      data.push(tf(sanitize(r.forward[id], n)), tf(sanitize(r.backward[id], n)));
+  update(cfg: XYConfig, x: number[], series: XYSeries[]): void {
+    const sig = `${cfg.xLabel}|${cfg.yLabel}|${cfg.xLog}|${cfg.yLog}`;
+    if (sig !== this.cfgSig) {
+      this.cfgSig = sig;
+      this.clear(); // scale/axis changes require a fresh chart
     }
-    this.setData(specs, [r.levels.slice(), ...data] as uPlot.AlignedData);
+    this.cfg = cfg;
+    this.title = cfg.title;
+    const n = x.length;
+    const tf = cfg.yLog ? positiveOnly : (a: (number | null)[]) => a;
+    let xs: (number | null)[] = x.slice();
+    if (cfg.xLog) xs = positiveOnly(xs);
+    this.setData(
+      series.map(({ data: _d, ...s }) => s),
+      [xs, ...series.map((s) => tf(sanitize(s.data, n)))] as uPlot.AlignedData,
+    );
   }
 
   reset(): void {
     this.clear();
+    this.cfgSig = '';
   }
 }

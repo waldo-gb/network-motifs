@@ -1,6 +1,8 @@
 // Slider + number input pair kept in sync, with log / log-with-zero / linear scales.
 import katex from 'katex';
 import { h, fmt } from './dom';
+import type { ParamRef } from '../model/types';
+import { sweepBus } from './sweepbus';
 
 export type Scale =
   | { kind: 'log'; min: number; max: number; zero?: boolean }
@@ -22,6 +24,8 @@ export interface ParamControlOpts {
   integer?: boolean;
   /** Hard upper bound for typed values (default none). */
   upper?: number;
+  /** If given, a small button selects this parameter in the sweep panel. */
+  sweep?: ParamRef;
 }
 
 export interface Control {
@@ -99,6 +103,8 @@ export function paramControl(o: ParamControlOpts): Control {
     window.addEventListener('pointercancel', endDrag, { once: true });
   });
   const endDrag = () => {
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
     if (!dragging) return;
     dragging = false;
     refresh();
@@ -126,12 +132,26 @@ export function paramControl(o: ParamControlOpts): Control {
   num.addEventListener('change', () => refresh());
   num.addEventListener('blur', () => refresh());
 
+  let sweepBtn: HTMLButtonElement | null = null;
+  if (o.sweep) {
+    const ref = o.sweep;
+    sweepBtn = h('button', {
+      type: 'button',
+      class: 'sweep-btn',
+      'aria-label': `Sweep ${o.name}`,
+      title: `Sweep ${o.name} in the parameter-sweep panel`,
+    });
+    sweepBtn.innerHTML =
+      '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M1 13 C4 13 5 3 8 3 S12 13 15 13" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M1 15h14" stroke="currentColor" stroke-width="1"/></svg>';
+    sweepBtn.addEventListener('click', () => sweepBus.request(ref));
+  }
   const el = h(
     'div',
-    { class: 'pc', title: o.title },
+    { class: `pc${sweepBtn ? ' has-sweep' : ''}`, title: o.title },
     h('label', { for: id, class: 'pc-label' }, texLabel(o.tex)),
     slider,
     num,
+    sweepBtn,
   );
   refresh();
   return { el, refresh };

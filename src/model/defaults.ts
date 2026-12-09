@@ -12,8 +12,9 @@ import type {
   SweepOptions,
 } from './types';
 
-export const MAX_NODES = 5;
-export const NODE_LABELS = ['X', 'Y', 'Z', 'W', 'V'];
+export const MAX_NODES = 10;
+/** Default labels in order of use ("I" is reserved for the input). */
+export const NODE_LABELS = ['X', 'Y', 'Z', 'W', 'V', 'A', 'B', 'C', 'D', 'E'];
 
 export const DEFAULT_NODE_PARAMS = {
   beta: 1,

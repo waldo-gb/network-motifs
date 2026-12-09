@@ -15,7 +15,8 @@ export type Tool = 'select' | 'act' | 'inh';
 
 type Listener = (kind: ChangeKind) => void;
 
-export const MAX_NODES = 5;
+export { MAX_NODES } from '../model/defaults';
+import { MAX_NODES } from '../model/defaults';
 
 /** Topology signature: which nodes and directed edges exist. */
 function topoSignature(m: Motif): string {

@@ -1,7 +1,7 @@
 # Network Motif Explorer
 
 A lightweight, in-browser tool for exploring small gene-regulatory network motifs
-(up to 5 nodes). Draw a motif with activation arrows and inhibition bars, press
+(up to 10 nodes). Draw a motif with activation arrows and inhibition bars, press
 **Finalize**, and the app generates the differential equations, simulates them,
 and lets you tune every parameter with sliders while the plots and equations
 update live, in the spirit of Berkeley Madonna or COPASI, scoped to motifs.
@@ -27,7 +27,7 @@ npm run build      # typecheck + production build into dist/
 ## Features
 
 - **Motif editor**
-  - Drag the **Node** chip onto the canvas (up to 5 nodes).
+  - Drag the **Node** chip onto the canvas (up to 10 nodes).
   - Drop an **Activation →** or **Inhibition ⊣** chip on the source node, then
     click the target. Click the source again for a self-loop (autoregulation).
   - Or click a chip to arm it, then drag from node to node.
@@ -41,9 +41,19 @@ npm run build      # typecheck + production build into dist/
   logic toggle per node, and a Hill/linear toggle per edge.
 - **Input signals**: constant (default), step, pulse, or sine.
 - **Time-course plot** of every species plus I(t), re-simulated on every change.
-- **Dose–response sweep**: the output's steady state as the input level is swept
-  up and then back down. Where the two curves differ, the motif is bistable
-  (hysteresis). Linear or log y-axis.
+- **Parameter sweep** of any parameter: pick it from a dropdown, or press the
+  sweep button next to its slider. The range defaults to around the current
+  value and can be edited, on a log or linear scale. Three modes:
+  - **Steady state:** the steady state is computed as the parameter is swept up
+    and then back down. Where the two curves differ, the motif is bistable
+    (hysteresis).
+  - **Metrics:** for each value, the final value, peak, time of peak, trough,
+    response time t50 and overshoot of the time course. For pulse inputs, t50
+    and overshoot are measured against the value at the end of the pulse.
+  - **Overlay:** several time courses drawn together in a colour ramp, with the
+    current value as a reference curve.
+- **Colour-blind-friendly palette**: ten colours, and nodes 6–10 are drawn with
+  dash-dot lines.
 - **Presets**:
   - simple regulation
   - negative and positive autoregulation
@@ -52,7 +62,7 @@ npm run build      # typecheck + production build into dist/
   - repressilator
   - toggle switch
 - **Import/export**: save and load motifs as JSON; export CSV (time course and
-  sweep) and PNG (both plots).
+  sweeps) and PNG (both plots).
 
 ## Model
 
@@ -83,8 +93,8 @@ any other regulator.
 **Numerics**:
 - Adaptive Dormand–Prince RK5(4) (DOPRI5) with dense output; integration stops
   exactly at step and pulse switching times.
-- The steady-state sweep uses forward and backward continuation with a relative
-  convergence test per species.
+- Steady-state sweeps use forward and backward continuation with a relative
+  convergence test per species. Runaway points are shown as gaps.
 - The solver was checked against an independent SciPy implementation
   (`solve_ivp`, Radau). Maximum relative error was about 4e-7 across all presets
   and randomized motifs.

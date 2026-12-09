@@ -28,6 +28,15 @@ export function grid(tEnd: number, nPoints: number): Float64Array {
 export interface SimulateDebug {
   /** If given, accepted step end times are pushed here (for tests). */
   stepTimes?: number[];
+  /**
+   * Times at which the exact (solver) state is wanted. On return `samples[i]`
+   * holds the state at sampleTimes[i] (node order), from the accepted step
+   * that ends there or from DOPRI5 dense output — never from the output grid.
+   * Breakpoints (tOn/tOff) are step ends, so samples there are exact. Times
+   * outside [0, tEnd] or not reached (failed run) give null.
+   */
+  sampleTimes?: number[];
+  samples?: (number[] | null)[];
 }
 
 export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
@@ -56,6 +65,9 @@ export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
   const cuts = [0, ...breakpoints(signal, 0, tEnd), tEnd];
   const piecewise = isPiecewiseConstant(signal);
   const stepTimes = debug?.stepTimes;
+  const sampleTimes = debug?.sampleTimes ?? [];
+  const samples: (number[] | null)[] = sampleTimes.map((s) => (s === 0 ? Array.from(model.y0) : null));
+  if (debug) debug.samples = samples;
 
   let ok = true;
   let error: string | undefined;
@@ -73,6 +85,15 @@ export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
       { rtol, atol, hmax, maxSteps: MAX_STEPS - stats.steps - stats.rejected },
       (info) => {
         if (stepTimes) stepTimes.push(info.t);
+        for (let q = 0; q < sampleTimes.length; q++) {
+          const s = sampleTimes[q];
+          if (samples[q] || !(s > info.tOld && s <= info.t)) continue;
+          if (s === info.t) samples[q] = Array.from(info.y);
+          else {
+            info.dense(s, tmp);
+            samples[q] = Array.from(tmp);
+          }
+        }
         while (j < N && tg[j] <= info.t) {
           if (tg[j] === info.t) for (let i = 0; i < n; i++) yg[i][j] = info.y[i];
           else {

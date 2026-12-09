@@ -5,7 +5,9 @@ import { inputAt } from './math/input';
 import { equations, texEdgeParam, texLabel, texParam } from './math/latex';
 import { simulate } from './math/simulate';
 import { sweep } from './math/sweep';
-import { fromJSON, sweepToCSV, toCSV, toJSON } from './math/serialize';
+import { fromJSON, paramSweepToCSV, sweepToCSV, toCSV, toJSON } from './math/serialize';
+import { getParam, listParams, setParam } from './math/params';
+import { paramSweep } from './math/paramSweep';
 import { validate } from './math/validate';
 
 export const api: MathApi = {
@@ -18,10 +20,15 @@ export const api: MathApi = {
   equations,
   simulate: (motif) => simulate(motif),
   sweep: (motif, opts) => sweep(motif, opts),
+  listParams,
+  getParam,
+  setParam,
+  paramSweep,
   toJSON,
   fromJSON,
   toCSV,
   sweepToCSV,
+  paramSweepToCSV,
   texLabel,
   texParam,
   texEdgeParam,
