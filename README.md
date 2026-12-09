@@ -117,3 +117,7 @@ The app was built by a team of Claude agents:
 
 The full exchange, including every design decision put to the user, is in
 [docs/AGENT_LOG.md](docs/AGENT_LOG.md).
+
+## License
+
+[MIT](LICENSE)
