@@ -44,13 +44,13 @@ describe('factories', () => {
 });
 
 describe('validate', () => {
-  it('allows 10 nodes and flags 11', () => {
-    const ids = 'abcdefghijk'.split('');
-    const labels = ['X', 'Y', 'Z', 'W', 'V', 'A', 'B', 'C', 'D', 'E', 'F'];
-    const m10 = motif(ids.slice(0, 10).map((id, i) => node(id, labels[i])));
+  it('allows 12 nodes and flags 13', () => {
+    const ids = 'abcdefghijklm'.split('');
+    const labels = ['X', 'Y', 'Z', 'W', 'V', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    const m10 = motif(ids.slice(0, 12).map((id, i) => node(id, labels[i])));
     expect(api.validate(m10).filter((i) => i.level === 'error')).toEqual([]);
     const m = motif(ids.map((id, i) => node(id, labels[i])));
-    expect(api.validate(m).some((i) => i.level === 'error' && /Too many nodes: 11 \(maximum is 10\)/.test(i.message))).toBe(true);
+    expect(api.validate(m).some((i) => i.level === 'error' && /Too many nodes: 13 \(maximum is 12\)/.test(i.message))).toBe(true);
   });
   it('flags duplicate edges', () => {
     const m = motif([node('a', 'X'), node('b', 'Y')], [edge('e1', 'a', 'b'), edge('e2', 'a', 'b', { sign: 'inh' })]);
@@ -99,7 +99,7 @@ describe('JSON', () => {
     expect(() => api.fromJSON('{"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"a","sign":"up"}]}')).toThrow(/sign must be one of/);
     expect(() => api.fromJSON('{"version":3,"nodes":[]}')).toThrow(/version/);
     expect(() => api.fromJSON('{"nodes":[{"id":"a"},{"id":"a"}]}')).toThrow(/duplicated/);
-    expect(() => api.fromJSON(JSON.stringify({ nodes: [...Array(11).keys()].map((i) => ({ id: `n${i}` })) }))).toThrow(/maximum is 10/);
+    expect(() => api.fromJSON(JSON.stringify({ nodes: [...Array(13).keys()].map((i) => ({ id: `n${i}` })) }))).toThrow(/maximum is 12/);
     expect(() => api.fromJSON('{"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"a"},{"from":"a","to":"a"}]}')).toThrow(/one edge per ordered pair/);
   });
 });

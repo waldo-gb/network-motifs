@@ -8,7 +8,7 @@ const preset = (id: string): Motif => api.presets.find((p) => p.id === id)!.buil
 
 describe('presets', () => {
   it('has the 7 presets of SPEC §5 plus the 3 paper models, all valid and simulating without error', () => {
-    expect(api.presets.map((p) => p.id)).toEqual(['simple', 'nar', 'par', 'c1ffl', 'i1ffl', 'repressilator', 'toggle', 'bessonnard2014', 'thompson2022', 'kozachkov2023']);
+    expect(api.presets.map((p) => p.id)).toEqual(['simple', 'nar', 'par', 'c1ffl', 'i1ffl', 'repressilator', 'toggle', 'bessonnard2014', 'thompson2022', 'kozachkov2023', 'kozachkov2023two']);
     for (const p of api.presets) {
       const m = p.build();
       expect(api.validate(m).filter((i) => i.level === 'error')).toEqual([]);

@@ -4,7 +4,7 @@ import type { Motif, NodeId } from '../model/types';
 // First 5: Okabe–Ito (unchanged from v1). Next 5: Okabe–Ito sky blue, Tol wine, near-black,
 // brown, Tol indigo. Checked with CIEDE2000 on white: min pairwise ΔE ≈ 22 (normal vision) and
 // ≥ 10.9 under simulated protan/deutan/tritan (Machado 2009, severity 1).
-// Slots 6–10 are additionally drawn dashed in plots (see nodeDash) as a redundant cue.
+// Slots 6–10 are additionally drawn dash-dot, and slots 11–12 (Tol olive, Tol purple) short-dashed, in plots (see nodeDash).
 export const NODE_COLORS = [
   '#0072B2',
   '#D55E00',
@@ -16,6 +16,8 @@ export const NODE_COLORS = [
   '#1A1A1A',
   '#6F4E37',
   '#332288',
+  '#999933',
+  '#AA4499',
 ];
 /** Input marker color in the editor. */
 export const INPUT_COLOR = '#555555';
@@ -25,6 +27,8 @@ export const PLOT_INPUT_DASH = [2, 3];
 
 /** Dash pattern for color slots 6–10 (same pattern for every one of them). */
 export const SLOT_DASH = [8, 3, 2, 3];
+/** Dash pattern for color slots 11–12 (Tol olive and purple). */
+export const SLOT_DASH_2 = [5, 2];
 /** Pattern used for the "backward" steady-state curve: dashed for solid nodes, dotted for dash-dot nodes. */
 export function backwardDash(base: number[] | undefined): number[] {
   return base ? [2, 3] : [7, 5];
@@ -58,7 +62,7 @@ export function nodeDash(motif: Motif, id: NodeId): number[] | undefined {
   if (motif.nodes.find((n) => n.id === id)?.kind === 'input') return INPUT_NODE_DASH;
   if (!slots.has(id)) syncColorSlots(motif);
   const k = slots.get(id);
-  return k !== undefined && k >= 5 ? SLOT_DASH : undefined;
+  return k === undefined || k < 5 ? undefined : k >= 10 ? SLOT_DASH_2 : SLOT_DASH;
 }
 
 export function nodeColor(motif: Motif, id: NodeId): string {

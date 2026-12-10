@@ -280,3 +280,24 @@ exactly by the integrator.
    query amplitude (astrocytic normalization).
 
 Numeric LaTeX shows up to 4 significant figures with trailing zeros trimmed.
+
+## 8. v4: 12 nodes and the 2-feature-neuron Kozachkov model
+
+- `MAX_NODES = 12`; labels continue F, G. Colour slots 11–12 are Tol olive
+  `#999933` and Tol purple `#AA4499`, drawn short-dashed `[5, 2]` in plots.
+- `models/kozachkov2023_attention_2neuron.json` (preset `kozachkov2023two`), 12 nodes:
+  - inputs TokenA, TokenB (2-component key/query), Value, Read;
+  - Pre1 = φ(TokenA), Pre2 = φ(TokenB);
+  - Hebb1, Hebb2, Astro1, Astro2;
+  - Ca (SUM) = Astro1·Pre1 + Astro2·Pre2;
+  - Out (SUM, gated by Read and 1/Ca) = (Hebb1·Pre1 + Hebb2·Pre2)/Ca.
+- Keys (3,0), (0,3), (1,1) store 0.2, 1, 0.6. Reads:
+
+  | Query | Out |
+  |---|---|
+  | (3,0) | 0.343 |
+  | (0,3) | 0.857 |
+  | (1,0) | 0.343 |
+  | (1,1) | 0.600 |
+
+- Out is silent while writing.

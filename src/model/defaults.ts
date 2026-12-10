@@ -16,9 +16,9 @@ import type {
   SweepOptions,
 } from './types';
 
-export const MAX_NODES = 10;
+export const MAX_NODES = 12;
 /** Default labels in order of use ("I" is reserved for the input). */
-export const NODE_LABELS = ['X', 'Y', 'Z', 'W', 'V', 'A', 'B', 'C', 'D', 'E'];
+export const NODE_LABELS = ['X', 'Y', 'Z', 'W', 'V', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
 export const DEFAULT_NODE_PARAMS = {
   beta: 1,
@@ -369,6 +369,61 @@ export function kozachkov2023(): Motif {
   );
 }
 
+const KOZACHKOV2_DESCRIPTION =
+  'Two-feature-neuron (d = 2) version of the neuron–astrocyte write/read circuit of Kozachkov et al. 2023 (PNAS 120:e2219150120). ' +
+  'Keys and queries are 2-component vectors (TokenA, TokenB); feature neuron Pre1 = φ(TokenA), Pre2 = φ(TokenB), φ(x) = x²/(1+x²). ' +
+  'While writing (Read = 0) each feature j has its own Hebbian weight Hebbj += Prej·Value and astrocyte memory Astroj += Prej. ' +
+  'Ca (SUM) = Astro1·Pre1 + Astro2·Pre2 is the astrocyte calcium for the current query. While reading, Out (SUM, gated by Read and by 1/Ca) = ' +
+  '(Hebb1·Pre1 + Hebb2·Pre2)/(Astro1·Pre1 + Astro2·Pre2) = Σ v φ(k)·φ(q) / Σ φ(k)·φ(q), linear attention. ' +
+  'Keys (3,0), (0,3), (1,1) store values 0.2, 1, 0.6. Queries: A-like (3,0) → 0.343, B-like (0,3) → 0.857, weak A-like (1,0) → 0.343 (normalization), ' +
+  'mixed (1,1) → 0.600. Approximations as in the 1-neuron model (Hill switches for r and 1−r, 1/Ca ≈ K/(K+Ca) with K = 10⁻³ and w = 1000); ' +
+  'Out is silent while writing (the Value pass-through and the skip term of Eq. 6 are omitted).';
+
+export function kozachkov2023two(): Motif {
+  const st = (pts: [number, number][]) => ({ type: 'steps' as const, steps: pts.map(([t, value]) => ({ t, value })) });
+  return build(
+    [
+      { label: 'TokenA', x: 70, y: 60, kind: 'input', signal: st([[1, 3], [3, 0], [7, 1], [9, 0], [12, 3], [14, 0], [20, 1], [22, 0], [24, 1], [26, 0]]) },
+      { label: 'TokenB', x: 70, y: 400, kind: 'input', signal: st([[4, 3], [6, 0], [7, 1], [9, 0], [16, 3], [18, 0], [24, 1], [26, 0]]) },
+      { label: 'Value', x: 70, y: 175, kind: 'input', signal: st([[1, 0.2], [4, 1], [7, 0.6], [10, 0]]) },
+      { label: 'Read', x: 70, y: 290, kind: 'input', signal: st([[10.5, 1]]) },
+      { label: 'Pre1', x: 220, y: 60, beta: 10, alpha: 10 },
+      { label: 'Pre2', x: 220, y: 400, beta: 10, alpha: 10 },
+      { label: 'Hebb1', x: 390, y: 110, beta: 1, alpha: 1e-3 },
+      { label: 'Hebb2', x: 390, y: 350, beta: 1, alpha: 1e-3 },
+      { label: 'Astro1', x: 330, y: 200, beta: 1, alpha: 1e-3 },
+      { label: 'Astro2', x: 330, y: 270, beta: 1, alpha: 1e-3 },
+      { label: 'Ca', x: 480, y: 235, beta: 200, alpha: 200, logic: 'SUM', termWeights: [1, 1, 1, 1] },
+      { label: 'Out', x: 620, y: 235, beta: 20, alpha: 20, logic: 'SUM', termWeights: [1000, 1000, 1, 1] },
+    ],
+    [
+      { from: 'TokenA', to: 'Pre1', sign: 'act', K: 1, n: 2 },
+      { from: 'TokenB', to: 'Pre2', sign: 'act', K: 1, n: 2 },
+      { from: 'Read', to: 'Hebb1', sign: 'inh', K: 0.01, n: 4 },
+      { from: 'Pre1', to: 'Hebb1', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Value', to: 'Hebb1', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Read', to: 'Hebb2', sign: 'inh', K: 0.01, n: 4 },
+      { from: 'Pre2', to: 'Hebb2', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Value', to: 'Hebb2', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Read', to: 'Astro1', sign: 'inh', K: 0.01, n: 4 },
+      { from: 'Pre1', to: 'Astro1', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Read', to: 'Astro2', sign: 'inh', K: 0.01, n: 4 },
+      { from: 'Pre2', to: 'Astro2', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Astro1', to: 'Ca', sign: 'act', kind: 'linear', K: 1, term: 1 },
+      { from: 'Pre1', to: 'Ca', sign: 'act', kind: 'linear', K: 1, term: 1 },
+      { from: 'Astro2', to: 'Ca', sign: 'act', kind: 'linear', K: 1, term: 2 },
+      { from: 'Pre2', to: 'Ca', sign: 'act', kind: 'linear', K: 1, term: 2 },
+      { from: 'Read', to: 'Out', sign: 'act', K: 0.01, n: 4, term: 0 },
+      { from: 'Ca', to: 'Out', sign: 'inh', K: 1e-3, n: 1, term: 0 },
+      { from: 'Hebb1', to: 'Out', sign: 'act', kind: 'linear', K: 1, term: 1 },
+      { from: 'Pre1', to: 'Out', sign: 'act', kind: 'linear', K: 1, term: 1 },
+      { from: 'Hebb2', to: 'Out', sign: 'act', kind: 'linear', K: 1, term: 2 },
+      { from: 'Pre2', to: 'Out', sign: 'act', kind: 'linear', K: 1, term: 2 },
+    ],
+    { input: null, output: 'Out', tEnd: 28, nPoints: 2801 },
+  );
+}
+
 export const presets: Preset[] = [
   {
     id: 'simple',
@@ -534,5 +589,11 @@ export const presets: Preset[] = [
     name: 'Kozachkov 2023 neuron–astrocyte write/read',
     description: KOZACHKOV_DESCRIPTION,
     build: () => kozachkov2023(),
+  },
+  {
+    id: 'kozachkov2023two',
+    name: 'Kozachkov 2023 write/read, 2 feature neurons (attention)',
+    description: KOZACHKOV2_DESCRIPTION,
+    build: () => kozachkov2023two(),
   },
 ];

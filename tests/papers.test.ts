@@ -10,6 +10,7 @@ const FILES: Record<string, string> = {
   bessonnard2014: 'bessonnard2014_icm.json',
   thompson2022: 'thompson2022_cobinding.json',
   kozachkov2023: 'kozachkov2023_write_read.json',
+  kozachkov2023two: 'kozachkov2023_attention_2neuron.json',
 };
 const preset = (id: string) => api.presets.find((p) => p.id === id)!.build();
 const fsMod = async () =>
@@ -124,5 +125,37 @@ describe('Kozachkov 2023', () => {
     expect(Math.abs(q1 - expected) / expected).toBeLessThan(0.02);
     expect(Math.abs(q2 - expected) / expected).toBeLessThan(0.02);
     expect(v('Pre', 13.9) / v('Pre', 17.9)).toBeGreaterThan(3); // queries differ 4× in hidden activity
+  });
+});
+
+describe('Kozachkov 2023, 2 feature neurons', () => {
+  const m = preset('kozachkov2023two');
+  const r = api.simulate(m);
+  const v = (lbl: string, t: number) => r.y[m.nodes.find((n) => n.label === lbl)!.id][idx(r, t)];
+  const phi = (k: number) => (k * k) / (1 + k * k);
+  // keys (3,0) (0,3) (1,1) with values 0.2, 1, 0.6, each written for 2 time units
+  const keys: [number, number, number][] = [[3, 0, 0.2], [0, 3, 1], [1, 1, 0.6]];
+  const attend = (qa: number, qb: number) => {
+    let num = 0, den = 0;
+    for (const [a, b, val] of keys) {
+      const s = phi(a) * phi(qa) + phi(b) * phi(qb);
+      num += val * s;
+      den += s;
+    }
+    return num / den;
+  };
+  it('reads Σvφ(k)·φ(q)/Σφ(k)·φ(q) within 2 % for each query', () => {
+    for (const [t, qa, qb] of [[13.9, 3, 0], [17.9, 0, 3], [21.9, 1, 0], [25.9, 1, 1]]) {
+      const want = attend(qa, qb);
+      expect(Math.abs(v('Out', t) - want) / want).toBeLessThan(0.02);
+    }
+  });
+  it('is query-selective and amplitude-normalized', () => {
+    expect(v('Out', 17.9) - v('Out', 13.9)).toBeGreaterThan(0.4);
+    expect(Math.abs(v('Out', 21.9) - v('Out', 13.9))).toBeLessThan(0.01);
+  });
+  it('memories stop changing while reading', () => {
+    for (const l of ['Hebb1', 'Hebb2', 'Astro1', 'Astro2'])
+      expect(Math.abs(v(l, 27.9) - v(l, 10.6)) / v(l, 10.6)).toBeLessThan(0.02);
   });
 });

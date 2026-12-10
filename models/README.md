@@ -88,3 +88,35 @@ transformers from neurons and astrocytes".
 - **Deviation from the paper:** with a single feature neuron, the model shows
   write/read and normalization but not query-selective attention. The skip
   term of Eq. 6 is omitted.
+
+## `kozachkov2023_attention_2neuron.json`
+
+The same paper, with two feature neurons, so a query selects which memories it
+retrieves. It has 12 nodes.
+
+- **Inputs:**
+  - TokenA and TokenB: the two components of the key while writing, and of the
+    query while reading.
+  - Value.
+  - Read: 0 = write, 1 = read.
+- **Feature neurons:** Pre1 = φ(TokenA) and Pre2 = φ(TokenB), with
+  φ(x) = x²/(1+x²).
+- **Memory:** each feature j has its own Hebbian weight Hebbj and astrocyte
+  memory Astroj.
+- **Read-out:**
+  - Ca = Astro1·Pre1 + Astro2·Pre2.
+  - Out = (Hebb1·Pre1 + Hebb2·Pre2)/Ca = Σ v φ(k)·φ(q) / Σ φ(k)·φ(q), which is
+    linear attention.
+- **Behavior:** keys (3,0), (0,3) and (1,1) store the values 0.2, 1 and 0.6.
+
+  | Query | Out | Meaning |
+  |---|---|---|
+  | (3,0) | 0.343 | Recalls mostly the A-like key's value |
+  | (0,3) | 0.857 | Recalls mostly the B-like key's value |
+  | (1,0) | 0.343 | Same as (3,0): the astrocyte normalizes query strength |
+  | (1,1) | 0.600 | An equal blend |
+
+- **Approximations:** the same as the 1-neuron model.
+- **Deviations from the paper:**
+  - Out is silent while writing; the Value pass-through is omitted.
+  - The skip term of Eq. 6 is omitted.

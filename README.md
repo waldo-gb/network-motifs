@@ -1,7 +1,7 @@
 # Network Motif Explorer
 
 A lightweight, in-browser tool for exploring small gene-regulatory network motifs
-(up to 10 nodes). Draw a motif with activation arrows and inhibition bars, press
+(up to 12 nodes). Draw a motif with activation arrows and inhibition bars, press
 **Finalize**, and the app generates the differential equations, simulates them,
 and lets you tune every parameter with sliders while the plots and equations
 update live, in the spirit of Berkeley Madonna or COPASI, scoped to motifs.
@@ -27,7 +27,7 @@ npm run build      # typecheck + production build into dist/
 ## Features
 
 - **Motif editor**
-  - Drag the **Node** chip onto the canvas (up to 10 nodes).
+  - Drag the **Node** chip onto the canvas (up to 12 nodes).
   - Drop an **Activation →** or **Inhibition ⊣** chip on the source node, then
     click the target. Click the source again for a self-loop (autoregulation).
   - Or click a chip to arm it, then drag from node to node.
@@ -72,7 +72,7 @@ npm run build      # typecheck + production build into dist/
 - **Paper models** in [`models/`](models/README.md), also in the Presets menu:
   - Bessonnard 2014: exact ICM tristability model.
   - Thompson 2022: NANOG/GATA6 co-binding.
-  - Kozachkov 2023: neuron–astrocyte write/read.
+  - Kozachkov 2023: neuron–astrocyte write/read, with 1 feature neuron (normalization) and 2 feature neurons (query-selective attention, 12 nodes).
 - **Presets**:
   - simple regulation
   - negative and positive autoregulation

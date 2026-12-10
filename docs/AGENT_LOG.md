@@ -479,3 +479,14 @@ Manager: the legacy I uses the same steady-value rule as input nodes. SPEC §7 u
   - Kozachkov: Hebb/Astro grow only while writing; Out follows Value, then reads ≈0.7 for both queries.
   - The one console error was a stale HMR load (constants are declared before use).
 - README and models/README.md updated.
+
+## 45. Manager: v4 (12 nodes, 2-feature-neuron Kozachkov model)
+
+- The user asked for the 2-neuron version; the manager implemented it directly. Changes:
+  - MAX_NODES = 12, labels F and G;
+  - two new colours;
+  - preset `kozachkov2023two` and its JSON file.
+- Checks:
+  - 136 tests pass (2 skipped); tsc and build are clean.
+  - Reads 0.3433 / 0.8565 / 0.3432 / 0.6002 vs 0.343 / 0.857 / 0.343 / 0.600 analytic.
+  - Browser: 12/12 nodes; the preset runs with no new errors.
