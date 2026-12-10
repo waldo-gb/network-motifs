@@ -46,6 +46,12 @@ export function createEquationsPanel(): EquationsPanel {
       ...eqs.map((eq) => {
         const box = h('div', { class: 'eq' });
         katex.render(mode === 'symbolic' ? eq.symbolic : eq.numeric, box, { displayMode: true, throwOnError: false });
+        // extra definition lines (e.g. occupancy partition function) under the equation
+        for (const d of eq.defs ?? []) {
+          const line = h('div', { class: 'eq-def' });
+          katex.render(mode === 'symbolic' ? d.symbolic : d.numeric, line, { displayMode: true, throwOnError: false });
+          box.append(line);
+        }
         return h('div', { class: 'eq-row' }, h('span', { class: 'dot', style: `background:${nodeColor(store.motif, eq.nodeId)}` }), box);
       }),
     );

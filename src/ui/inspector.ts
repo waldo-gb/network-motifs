@@ -3,6 +3,9 @@ import type { EdgeKind, NodeId, Sign } from '../model/types';
 import { h, segmented } from './dom';
 import { store } from './store';
 import { nodeColor } from './colors';
+import type { Control } from './controls';
+import { signalEditor } from './signal';
+import { makePc, paramInfoMap, kindSelector, logicSelector, termSelector } from './paramui';
 
 export interface Inspector {
   el: HTMLElement;
@@ -13,9 +16,16 @@ export interface Inspector {
 export function createInspector(): Inspector {
   const el = h('div', { class: 'inspector', role: 'region', 'aria-label': 'Selection inspector' });
   const self: Inspector = { el, render, onRename: () => {} };
+  let live: Control[] = [];
+  // keep embedded controls (signal editor) in sync with edits made elsewhere
+  store.subscribe((k) => {
+    if (k === 'params') for (const c of live) c.refresh();
+  });
+  const structural = () => store.emit('structure');
 
   function render(): void {
     const sel = store.selection;
+    live = [];
     el.replaceChildren();
     const exists = sel ? (sel.kind === 'edge' ? !!store.edge(sel.id) : !!store.node(sel.id)) : false;
     el.classList.toggle('empty', !exists);
@@ -70,6 +80,9 @@ export function createInspector(): Inspector {
             },
           ),
         ),
+        ...(to.logic === 'SUM' && !(e.kind === 'linear' && e.sign === 'inh')
+          ? [row('Term', termSelector(e, `${from.label}→${to.label}`, structural))]
+          : []),
         actions(
           btn('Delete edge', 'danger', () => store.deleteEdge(e.id)),
         ),
@@ -88,14 +101,31 @@ export function createInspector(): Inspector {
         h('span', { class: 'dot', style: `background:${nodeColor(m, n.id)}` }),
         `Node ${n.label}`,
       ),
+      row('Kind', kindSelector(n, structural)),
+      ...(n.kind !== 'input' ? [row('Logic', logicSelector(n, structural))] : []),
       h(
         'div',
         { class: 'insp-flags' },
-        flag('Input', isIn, isIn ? 'This node receives I(t)' : 'Make this the input node', () => store.setInputNode(n.id)),
+        n.kind === 'input'
+          ? null
+          : flag('I(t) target', isIn, isIn ? 'This node receives the legacy input I(t)' : 'Make this node receive the legacy input I(t)', () => store.setInputNode(n.id)),
         flag('Output', isOut, isOut ? 'This is the output node' : 'Make this the output node', () => store.setOutputNode(n.id)),
       ),
       actions(btn('Rename', '', () => self.onRename(n.id)), btn('Delete node', 'danger', () => store.deleteNode(n.id))),
     );
+    if (n.kind === 'input') {
+      const ed = signalEditor({
+        sig: n.signal,
+        sym: n.label,
+        namePrefix: `${n.label} signal`,
+        ref: (key) => ({ target: 'nodeSignal', nodeId: n.id, key }),
+        tMax: () => Math.max(1, m.sim.tEnd),
+        pc: makePc(paramInfoMap(m)),
+        changed: () => store.emit('params'),
+      });
+      live.push(ed);
+      el.append(h('div', { class: 'insp-signal' }, ed.el));
+    }
   }
 
   return self;

@@ -1,6 +1,7 @@
 import type { Motif, ParamRef, SweepOptions, SweepResult } from '../model/types';
 import { DEFAULT_SWEEP } from '../model/defaults';
 import { compileMotif, type CompiledMotif } from './rhs';
+import { steadyValue } from './input';
 import { Dopri5 } from './solver';
 import { validate } from './validate';
 import { setParam } from './params';
@@ -127,7 +128,7 @@ function diverged(y: ArrayLike<number>): boolean {
 /**
  * Steady-state continuation core shared by the input-level sweep and the
  * generalized parameter sweep. For every value a deep copy of the motif gets
- * the parameter set and is run with constant input I = signal.level to steady
+ * the parameter set and is run with every signal held at its steady value (SPEC §7.1) to steady
  * state. Forward: ascending values, starting from the motif's x0; backward:
  * descending, starting from the forward end state. A failed point gives NaN
  * and the continuation proceeds from the last good state.
@@ -145,8 +146,8 @@ export function steadyContinuation(
   for (const v of values) {
     const copy: Motif = structuredClone(motif);
     setParam(copy, ref, v);
-    const m = compileMotif(copy, { ...copy.input.signal, type: 'constant' });
-    m.useConstantInput(copy.input.signal.level);
+    const m = compileMotif(copy, { ...copy.input.signal, type: 'constant', level: steadyValue(copy.input.signal) });
+    m.useSteadyInputs(); // legacy I and input nodes at their steady value (SPEC §7.1)
     models.push(m);
     solvers.push(new Dopri5(m.rhs, m.n));
   }
@@ -177,7 +178,7 @@ export function steadyContinuation(
       return y;
     }
     conv[k] = r.converged;
-    for (let i = 0; i < n; i++) out[i][k] = r.y[i];
+    for (let i = 0; i < n; i++) out[i][k] = m.isInput[i] ? steadyValue(m.signals[m.slotOf[i]]) : r.y[i];
     return r.y;
   };
 

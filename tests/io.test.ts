@@ -79,7 +79,7 @@ describe('JSON', () => {
   });
   it('fills defaults for missing fields', () => {
     const m = api.fromJSON('{"nodes":[{"id":"a"},{"id":"b","beta":3}],"edges":[{"from":"a","to":"b"}]}');
-    expect(m.version).toBe(1);
+    expect(m.version).toBe(2);
     expect(m.nodes[0].label).toBe('X');
     expect(m.nodes[1].beta).toBe(3);
     expect(m.nodes[1].alpha).toBe(1);
@@ -97,7 +97,7 @@ describe('JSON', () => {
     expect(() => api.fromJSON('{"nodes":[{"id":"a","alpha":-2}]}')).toThrow(/alpha must be ≥ 0/);
     expect(() => api.fromJSON('{"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"q"}]}')).toThrow(/unknown node "q"/);
     expect(() => api.fromJSON('{"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"a","sign":"up"}]}')).toThrow(/sign must be one of/);
-    expect(() => api.fromJSON('{"version":2,"nodes":[]}')).toThrow(/version/);
+    expect(() => api.fromJSON('{"version":3,"nodes":[]}')).toThrow(/version/);
     expect(() => api.fromJSON('{"nodes":[{"id":"a"},{"id":"a"}]}')).toThrow(/duplicated/);
     expect(() => api.fromJSON(JSON.stringify({ nodes: [...Array(11).keys()].map((i) => ({ id: `n${i}` })) }))).toThrow(/maximum is 10/);
     expect(() => api.fromJSON('{"nodes":[{"id":"a"}],"edges":[{"from":"a","to":"a"},{"from":"a","to":"a"}]}')).toThrow(/one edge per ordered pair/);

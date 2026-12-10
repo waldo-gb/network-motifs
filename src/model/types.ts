@@ -198,7 +198,7 @@ export interface ParamSweepResult {
   mode: ParamSweepMode;
   param: ParamInfo;        // info of the swept parameter (value = original value)
   values: number[];        // swept values, ascending
-  // mode 'steady' (constant input at signal.level; forward = ascending continuation, backward = descending, aligned to values)
+  // mode 'steady' (inputs held constant at their steady value, SPEC §7.1; forward = ascending continuation, backward = descending, aligned to values)
   forward?: Record<NodeId, number[]>;
   backward?: Record<NodeId, number[]>;
   converged?: { forward: boolean[]; backward: boolean[] };

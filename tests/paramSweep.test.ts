@@ -1,3 +1,4 @@
+import { defaultSignal } from '../src/model/defaults';
 import { describe, expect, it } from 'vitest';
 import katex from 'katex';
 import { api } from '../src/api';
@@ -170,8 +171,8 @@ describe('paramSweep — metrics and overlay', () => {
       [edge('e1', 'x', 'y', { K: 0.5, n: 1 })],
     );
     m.input.nodeId = 'x';
-    m.input.edge = { sign: 'act', kind: 'hill', K: 1, n: 1, k: 1 };
-    m.input.signal = { type: 'step', level: 1, tOn: 1, tOff: 0, period: 1 };
+    m.input.edge = { sign: 'act', kind: 'hill', K: 1, n: 1, k: 1, term: 1 };
+    m.input.signal = { ...defaultSignal(), type: 'step', level: 1, tOn: 1, tOff: 0, period: 1 };
     m.sim.tEnd = 20;
     m.sim.nPoints = 1001;
     const r = api.paramSweep(m, opts({ target: 'node', nodeId: 'y', key: 'alpha' }, 'metrics', 0.5, 3, 6));
@@ -361,11 +362,11 @@ describe('10-node performance', () => {
       ...ids.map((id, i) => edge(`a${i}`, id, ids[(i + 1) % 10], { K: 0.8, n: 2 })),
       ...ids.map((id, i) => edge(`b${i}`, id, ids[(i + 3) % 10], { sign: 'inh', K: 1.5, n: 1.5 })),
       ...ids.map((id, i) => edge(`c${i}`, id, id, { sign: i % 2 ? 'act' : 'inh', K: 1, n: 2 })),
-      ...ids.map((id, i) => edge(`d${i}`, id, ids[(i + 5) % 10], i % 3 ? { K: 2, n: 3 } : { sign: 'inh', kind: 'linear', k: 0.1 })),
+      ...ids.map((id, i) => edge(`d${i}`, id, ids[(i + 5) % 10], i % 3 ? { K: 2, n: 3 } : { sign: 'inh', kind: 'linear', k: 0.1, term: 1 })),
     ];
     const m = motif(nodes, edges);
     m.input.nodeId = 'n1';
-    m.input.signal = { type: 'step', level: 2, tOn: 10, tOff: 60, period: 10 };
+    m.input.signal = { ...defaultSignal(), type: 'step', level: 2, tOn: 10, tOff: 60, period: 10 };
     m.sim.tEnd = 100;
     m.sim.nPoints = 500;
     return m;

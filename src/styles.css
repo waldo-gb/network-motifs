@@ -1125,3 +1125,84 @@ details.card > .card-body {
 .block-note {
   color: var(--danger);
 }
+
+/* ---------- v3: node kinds, signals, occupancy ---------- */
+.node .inner-ring {
+  fill: none;
+  stroke-width: 1.6;
+}
+.node[data-kind='input'] .label {
+  font-style: italic;
+}
+.seg-wrap {
+  flex-wrap: wrap;
+}
+.signal-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.steps-table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.steps-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 4px 2px;
+}
+.steps-table td {
+  padding: 1px 4px 1px 0;
+}
+.steps-table input {
+  width: 84px;
+  height: 24px;
+}
+.btn.icon {
+  width: 24px;
+  padding: 0;
+}
+.steps-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.steps-msg {
+  color: #9a5b00;
+}
+.term-seg button {
+  min-width: 24px;
+}
+.inspector .insp-signal {
+  flex-basis: 100%;
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+.inspector .insp-signal .pc {
+  max-width: 420px;
+}
+.eq-def {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin-left: 18px;
+  font-size: 0.92em;
+  color: #333;
+}
+.eq-def .katex-display {
+  margin: 0 0 4px;
+}
+.banner.small {
+  font-size: 11.5px;
+  padding: 4px 8px;
+}
+.kind-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.kind-note {
+  color: #6b5200;
+}

@@ -9,6 +9,14 @@ import { fromJSON, paramSweepToCSV, sweepToCSV, toCSV, toJSON } from './math/ser
 import { getParam, listParams, setParam } from './math/params';
 import { paramSweep } from './math/paramSweep';
 import { validate } from './math/validate';
+import { occPairs, occRegulators, occStates } from './math/occupancy';
+import type { Motif } from './model/types';
+
+function occNode(motif: Motif, nodeId: string) {
+  const nd = motif.nodes.find((n) => n.id === nodeId);
+  if (!nd) throw new Error(`Node "${nodeId}" does not exist.`);
+  return nd;
+}
 
 export const api: MathApi = {
   createEmptyMotif,
@@ -32,6 +40,14 @@ export const api: MathApi = {
   texLabel,
   texParam,
   texEdgeParam,
+  occupancyStates: (motif, nodeId) =>
+    occStates(occRegulators(motif, occNode(motif, nodeId))).map(({ key, label, regulators, defaultActivity }) => ({
+      key,
+      label,
+      regulators,
+      defaultActivity,
+    })),
+  occupancyPairs: (motif, nodeId) => occPairs(occRegulators(motif, occNode(motif, nodeId))).map(({ key, label }) => ({ key, label })),
 };
 
 export default api;

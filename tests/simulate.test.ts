@@ -1,3 +1,4 @@
+import { defaultSignal } from '../src/model/defaults';
 import { describe, expect, it } from 'vitest';
 import { simulate } from '../src/math/simulate';
 import { inputAt } from '../src/math/input';
@@ -25,7 +26,7 @@ describe('analytic solutions', () => {
   it('linear-inhibition sink: dY/dt = β − (α + k·X)·Y with constant X', () => {
     const m = motif(
       [node('x', 'X', { beta: 2, alpha: 1, x0: 2 }), node('y', 'Y', { beta: 1, alpha: 1 })],
-      [edge('e1', 'x', 'y', { sign: 'inh', kind: 'linear', k: 0.5 })],
+      [edge('e1', 'x', 'y', { sign: 'inh', kind: 'linear', k: 0.5, term: 1 })],
     );
     const r = simulate(m);
     expect(maxAbs(r.y.x, () => 2)).toBeLessThan(1e-9);
@@ -35,8 +36,8 @@ describe('analytic solutions', () => {
     for (const kind of ['hill', 'linear'] as const) {
       const m = motif([node('y', 'Y', { beta: 2, basal: 0.1, alpha: 0.5 })]);
       m.input.nodeId = 'y';
-      m.input.edge = { sign: 'act', kind, K: 0.8, n: 2.5, k: 1 };
-      m.input.signal = { type: 'constant', level: 1.3, tOn: 0, tOff: 0, period: 1 };
+      m.input.edge = { sign: 'act', kind, K: 0.8, n: 2.5, k: 1, term: 1 };
+      m.input.signal = { ...defaultSignal(), type: 'constant', level: 1.3, tOn: 0, tOff: 0, period: 1 };
       m.sim.tEnd = 80;
       const r = simulate(m);
       const f = kind === 'hill' ? hillAct(1.3, 0.8, 2.5) : linearAct(1.3, 0.8);
@@ -68,8 +69,8 @@ describe('discontinuous inputs', () => {
   const mk = (type: 'step' | 'pulse') => {
     const m = motif([node('y', 'Y', { beta: 1, alpha: 1 })]);
     m.input.nodeId = 'y';
-    m.input.edge = { sign: 'act', kind: 'linear', K: 1, n: 1, k: 1 };
-    m.input.signal = { type, level: 2, tOn: 1.3737, tOff: 4.123, period: 1 };
+    m.input.edge = { sign: 'act', kind: 'linear', K: 1, n: 1, k: 1, term: 1 };
+    m.input.signal = { ...defaultSignal(), type, level: 2, tOn: 1.3737, tOff: 4.123, period: 1 };
     m.sim.tEnd = 10;
     m.sim.nPoints = 1001;
     return m;
@@ -107,7 +108,7 @@ describe('discontinuous inputs', () => {
   });
   it('sine input respects hmax ≤ period/20 and matches the exact solution', () => {
     const m = mk('step');
-    m.input.signal = { type: 'sine', level: 2, tOn: 0, tOff: 0, period: 3 };
+    m.input.signal = { ...defaultSignal(), type: 'sine', level: 2, tOn: 0, tOff: 0, period: 3 };
     const stepTimes: number[] = [];
     const r = simulate(m, { stepTimes });
     let prev = 0;

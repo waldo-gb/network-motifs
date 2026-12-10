@@ -2,6 +2,10 @@
 import type {
   EdgeParams,
   InputSignal,
+  Logic,
+  NodeKind,
+  OccupancyParams,
+  SwitchParams,
   Motif,
   MotifEdge,
   MotifNode,
@@ -29,6 +33,7 @@ export const DEFAULT_EDGE_PARAMS: Omit<EdgeParams, 'sign'> = {
   K: 0.5,
   n: 2,
   k: 1,
+  term: 1,
 };
 
 export const DEFAULT_SIGNAL: InputSignal = {
@@ -37,7 +42,35 @@ export const DEFAULT_SIGNAL: InputSignal = {
   tOn: 5,
   tOff: 15,
   period: 10,
+  duty: 0.5,
+  low: 0,
+  steps: [],
 };
+
+/** Goldbeter–Koshland switch defaults (SPEC §7.1). A switch node also uses α = 0, x0 = 0 by default. */
+export const DEFAULT_SWITCH: SwitchParams = { Ka: 0.1, vi: 1, Ki: 0.1 };
+export const DEFAULT_TERM_WEIGHTS = [1, 1, 1, 1];
+
+export function defaultSignal(): InputSignal {
+  return { ...DEFAULT_SIGNAL, steps: [] };
+}
+
+/** The v2 per-node fields with their defaults (kind species, SUM weights 1, empty occupancy). */
+export function defaultNodeExtras(): {
+  kind: NodeKind;
+  signal: InputSignal;
+  switchParams: SwitchParams;
+  termWeights: number[];
+  occupancy: OccupancyParams;
+} {
+  return {
+    kind: 'species',
+    signal: defaultSignal(),
+    switchParams: { ...DEFAULT_SWITCH },
+    termWeights: [...DEFAULT_TERM_WEIGHTS],
+    occupancy: { coop: {}, activity: {} },
+  };
+}
 
 export const DEFAULT_SIM: SimSettings = {
   tEnd: 20,
@@ -59,13 +92,13 @@ export function defaultEdgeParams(sign: Sign = 'act'): EdgeParams {
 
 export function createEmptyMotif(): Motif {
   return {
-    version: 1,
+    version: 2,
     nodes: [],
     edges: [],
     input: {
       nodeId: null,
-      edge: { sign: 'act', kind: 'hill', K: 0.5, n: 2, k: 1 },
-      signal: { ...DEFAULT_SIGNAL },
+      edge: { sign: 'act', kind: 'hill', K: 0.5, n: 2, k: 1, term: 1 },
+      signal: defaultSignal(),
     },
     outputNodeId: null,
     sim: { ...DEFAULT_SIM },
@@ -96,6 +129,7 @@ export function createNode(motif: Motif, x: number, y: number): MotifNode {
     x,
     y,
     ...DEFAULT_NODE_PARAMS,
+    ...defaultNodeExtras(),
   };
 }
 
@@ -119,7 +153,12 @@ interface NodeSpec {
   alpha?: number;
   basal?: number;
   x0?: number;
-  logic?: 'AND' | 'OR';
+  logic?: Logic;
+  kind?: NodeKind;
+  signal?: Partial<InputSignal>;
+  switchParams?: Partial<SwitchParams>;
+  termWeights?: number[];
+  occupancy?: Partial<OccupancyParams>;
 }
 interface EdgeSpec {
   from: string; // label
@@ -129,14 +168,16 @@ interface EdgeSpec {
   K?: number;
   n?: number;
   k?: number;
+  term?: number;
 }
 
-function build(
+export function build(
   nodes: NodeSpec[],
   edges: EdgeSpec[],
   opts: {
     input: string | null;
     inputEdge?: Partial<EdgeParams>;
+    nPoints?: number;
     signal?: Partial<InputSignal>;
     output: string | null;
     tEnd: number;
@@ -157,6 +198,11 @@ function build(
       basal: s.basal ?? 0,
       x0: s.x0 ?? 0,
       logic: s.logic ?? 'AND',
+      kind: s.kind ?? 'species',
+      signal: { ...defaultSignal(), ...s.signal },
+      switchParams: { ...DEFAULT_SWITCH, ...s.switchParams },
+      termWeights: s.termWeights ? [...s.termWeights] : [...DEFAULT_TERM_WEIGHTS],
+      occupancy: { coop: { ...s.occupancy?.coop }, activity: { ...s.occupancy?.activity } },
     });
   });
   edges.forEach((e, i) => {
@@ -169,14 +215,158 @@ function build(
       K: e.K ?? 0.5,
       n: e.n ?? 2,
       k: e.k ?? 1,
+      term: e.term ?? 1,
     });
   });
   m.input.nodeId = opts.input ? byLabel.get(opts.input)! : null;
-  m.input.edge = { sign: 'act', kind: 'hill', K: 0.5, n: 2, k: 1, ...opts.inputEdge };
-  m.input.signal = { ...DEFAULT_SIGNAL, ...opts.signal };
+  m.input.edge = { sign: 'act', kind: 'hill', K: 0.5, n: 2, k: 1, term: 1, ...opts.inputEdge };
+  m.input.signal = { ...defaultSignal(), ...opts.signal };
   m.outputNodeId = opts.output ? byLabel.get(opts.output)! : null;
-  m.sim = { ...DEFAULT_SIM, tEnd: opts.tEnd };
+  m.sim = { ...DEFAULT_SIM, tEnd: opts.tEnd, nPoints: opts.nPoints ?? DEFAULT_SIM.nPoints };
   return m;
+}
+
+// ---------------------------------------------------------------- paper models (SPEC §7.5)
+
+const BESSONNARD_DESCRIPTION =
+  'Exact single-cell model of Bessonnard et al. 2014 (Development 141:3637), Eqs S1–S4 with the wild-type values of Table S1. ' +
+  'The input I is the perceived Fgf4 concentration Fp (constant). G and N use SUM logic: two weighted synthesis terms (vsg1, vsg2 / vsn1, vsn2) ' +
+  'times a mutual-repression gate; Fgfr2 is the sum of a Nanog-repressed and a Gata6-activated term; ERK is a Goldbeter–Koshland switch ' +
+  '(va·FR·Fp/(Kd+Fp)·(1−ERK)/(Ka+1−ERK) − vi·ERK/(Ki+ERK)). Stable states vs Fp: ICM-like (Gata6 and Nanog) for ' +
+  '0.0575–0.0663, Epi-like (Nanog only) for Fp < 0.103, PrE-like (Gata6 only) for Fp > 0.053, so the cell is tristable for ' +
+  'Fp ≈ 0.0575–0.0663 (paper Fig. S3: 0.057–0.066). From the paper’s initial condition (G = N = 0, FR = 2.8, ERK = 0.25) it settles in the ICM ' +
+  'state at the default Fp = 0.062. A steady sweep of the input level only follows the Epi and PrE branches (Epi→PrE at ≈ 0.104, PrE→Epi at ' +
+  '≈ 0.054) and never reaches ICM; to see ICM, run a Metrics sweep (final values) of the input level over ≈ 0.0575–0.066 from these initial ' +
+  'conditions, or simulate at an Fp in that window. Set x0 of Gata6 or Nanog high to select the PrE or Epi basin. ' +
+  'Deviation from the paper: one isolated cell with a fixed Fp; Fgf4 secretion (Eq. S5) and cell–cell coupling (Eq. S6) are omitted.';
+
+export function bessonnard2014(): Motif {
+  return build(
+    [
+      { label: 'Gata6', x: 140, y: 120, beta: 1, alpha: 1, logic: 'SUM', termWeights: [1.202, 1, 1, 1] },
+      { label: 'Nanog', x: 420, y: 120, beta: 1, alpha: 1, logic: 'SUM', termWeights: [0.856, 1, 1, 1] },
+      { label: 'Fgfr2', x: 140, y: 330, beta: 1, alpha: 1, x0: 2.8, logic: 'SUM', termWeights: [2.8, 2.8, 1, 1] },
+      {
+        label: 'ERK',
+        x: 420,
+        y: 330,
+        kind: 'switch',
+        beta: 20,
+        alpha: 0,
+        x0: 0.25,
+        logic: 'AND',
+        switchParams: { Ka: 0.7, vi: 3.3, Ki: 0.7 },
+      },
+    ],
+    [
+      { from: 'ERK', to: 'Gata6', sign: 'act', K: 0.28, n: 3, term: 1 },
+      { from: 'Gata6', to: 'Gata6', sign: 'act', K: 0.55, n: 4, term: 2 },
+      { from: 'Nanog', to: 'Gata6', sign: 'inh', K: 2, n: 4, term: 0 },
+      { from: 'ERK', to: 'Nanog', sign: 'inh', K: 0.28, n: 3, term: 1 },
+      { from: 'Nanog', to: 'Nanog', sign: 'act', K: 0.55, n: 4, term: 2 },
+      { from: 'Gata6', to: 'Nanog', sign: 'inh', K: 2, n: 4, term: 0 },
+      { from: 'Nanog', to: 'Fgfr2', sign: 'inh', K: 0.5, n: 1, term: 1 },
+      { from: 'Gata6', to: 'Fgfr2', sign: 'act', K: 0.5, n: 1, term: 2 },
+      { from: 'Fgfr2', to: 'ERK', sign: 'act', kind: 'linear', K: 1, term: 1 },
+    ],
+    {
+      input: 'ERK',
+      inputEdge: { sign: 'act', kind: 'hill', K: 2, n: 1, term: 1 },
+      signal: { type: 'constant', level: 0.062 },
+      output: 'Nanog',
+      tEnd: 100,
+    },
+  );
+}
+
+const THOMPSON_DESCRIPTION =
+  'Phenomenological model of Thompson et al. 2022 (Nat Commun 13:4257), time in hours. A Dox step (input I at t = 0.5 h) induces GATA6. ' +
+  'NANOG and its Epi target Sox2 are controlled by an OCCUPANCY "Epi CRE" bound by NANOG (activator) and GATA6 (repressor) with ' +
+  'competition ω < 1; the GATA6+NANOG co-bound state is poised (activity 0.1). Pdgfra is controlled by a "PrE CRE" where GATA6 activates ' +
+  'and NANOG binds weakly on its own but is recruited by GATA6 (ω ≫ 1); NANOG alone cannot activate it. Expected (see the Occupancy plot): ' +
+  'a high GATA6+NANOG co-bound fraction at the Epi CRE at ~2 h that falls by ~8 h, NANOG lost from the Epi CRE by ~8 h, Nanog and Sox2 ' +
+  'falling, Pdgfra rising, and a transient NANOG co-occupancy at the PrE CRE that fades as NANOG protein falls. ' +
+  'Deviation: GATA6 stays bound at the Epi CRE here (GATA6-only state), whereas in the paper GATA6 binding at Epi CREs is transient (to ~8 h); ' +
+  'making it NANOG-dependent (ω > 1) would stop the competition that evicts NANOG, so it is left out.';
+
+/** Thompson 2022 NANOG/GATA6 co-binding (phenomenological; edges e1..: see ids below). */
+export function thompson2022(): Motif {
+  const m = build(
+    [
+      { label: 'GATA6', x: 120, y: 200, beta: 3, alpha: 1 },
+      { label: 'NANOG', x: 330, y: 90, beta: 2, alpha: 0.4, x0: 4.79, logic: 'OCCUPANCY' },
+      { label: 'Sox2', x: 540, y: 90, beta: 1, alpha: 0.2, x0: 4.79, logic: 'OCCUPANCY' },
+      { label: 'Pdgfra', x: 430, y: 320, beta: 2, alpha: 0.5, logic: 'OCCUPANCY' },
+    ],
+    [
+      { from: 'NANOG', to: 'NANOG', sign: 'act', K: 1, n: 2 }, // e1 Epi CRE of Nanog
+      { from: 'GATA6', to: 'NANOG', sign: 'inh', K: 0.3, n: 2 }, // e2
+      { from: 'NANOG', to: 'Sox2', sign: 'act', K: 1, n: 2 }, // e3 Epi CRE of Sox2
+      { from: 'GATA6', to: 'Sox2', sign: 'inh', K: 0.3, n: 2 }, // e4
+      { from: 'GATA6', to: 'Pdgfra', sign: 'act', K: 1, n: 2 }, // e5 PrE CRE
+      { from: 'NANOG', to: 'Pdgfra', sign: 'act', K: 20, n: 2 }, // e6
+    ],
+    {
+      input: 'GATA6',
+      inputEdge: { sign: 'act', kind: 'hill', K: 0.5, n: 1 },
+      signal: { type: 'step', level: 10, tOn: 0.5 },
+      output: 'Pdgfra',
+      tEnd: 48,
+      nPoints: 961,
+    },
+  );
+  const [, nanog, sox2, pdgfra] = m.nodes;
+  nanog.occupancy = { coop: { 'e1|e2': 0.3 }, activity: { 'e1+e2': 0.1 } };
+  sox2.occupancy = { coop: { 'e3|e4': 0.3 }, activity: { 'e3+e4': 0.1 } };
+  pdgfra.occupancy = { coop: { 'e5|e6': 200 }, activity: { e6: 0 } };
+  return m;
+}
+
+const KOZACHKOV_DESCRIPTION =
+  'Scalar (d = 1, one hidden neuron) version of the neuron–astrocyte write/read circuit of Kozachkov et al. 2023 (PNAS 120:e2219150120, Eqs 6–11). ' +
+  'Inputs: Token (key while writing, query while reading), Value, Read (r: 0 = write, 1 = read). Pre = φ(Token) (Hill, fast). ' +
+  'While writing, the Hebbian weight Hebb integrates (1−r)·Pre·Value and the astrocyte memory Astro integrates (1−r)·Pre (presynaptic plasticity); ' +
+  'Ca ≈ Astro·Pre is the fast astrocyte-process response. Out (SUM, fast) = w1·r·Hebb·Pre/Ca + w2·Value. ' +
+  'Three tokens (keys 1, 3, 0.5; values 0.2, 1, 0.6) are written, then two queries of different amplitude are read: Out ≈ Σ v φ(k) / Σ φ(k) ≈ 0.70 for both ' +
+  '(astrocytic normalization). Approximations: (1−r) is a Hill repression by Read (K = 0.01, n = 4); 1/Ca is a Hill repression with K = 10⁻³ ' +
+  '(≈ K/Ca), compensated by w1 = 1000; r on the read term is a Hill activation by Read; the (1−r) factor on the Value term is omitted because Value = 0 ' +
+  'while reading; Hebb and Astro decay slowly (α = 10⁻³, same rate, so their ratio is unaffected). ' +
+  'Deviation: with a single feature neuron this shows write/read and astrocytic normalization, not query-selective attention, and the skip term (+ x) of Eq. 6 is omitted.';
+
+export function kozachkov2023(): Motif {
+  return build(
+    [
+      { label: 'Token', x: 80, y: 80, kind: 'input', signal: { type: 'steps', steps: [
+        { t: 1, value: 1 }, { t: 3, value: 0 }, { t: 4, value: 3 }, { t: 6, value: 0 }, { t: 7, value: 0.5 }, { t: 9, value: 0 },
+        { t: 12, value: 2 }, { t: 14, value: 0 }, { t: 16, value: 0.5 }, { t: 18, value: 0 },
+      ] } },
+      { label: 'Value', x: 80, y: 220, kind: 'input', signal: { type: 'steps', steps: [
+        { t: 1, value: 0.2 }, { t: 4, value: 1 }, { t: 7, value: 0.6 }, { t: 10, value: 0 },
+      ] } },
+      { label: 'Read', x: 80, y: 360, kind: 'input', signal: { type: 'steps', steps: [{ t: 10.5, value: 1 }] } },
+      { label: 'Pre', x: 250, y: 80, beta: 10, alpha: 10 },
+      { label: 'Hebb', x: 420, y: 220, beta: 1, alpha: 1e-3 },
+      { label: 'Astro', x: 250, y: 360, beta: 1, alpha: 1e-3 },
+      { label: 'Ca', x: 420, y: 360, beta: 200, alpha: 200 },
+      { label: 'Out', x: 590, y: 220, beta: 20, alpha: 20, logic: 'SUM', termWeights: [1000, 1, 1, 1] },
+    ],
+    [
+      { from: 'Token', to: 'Pre', sign: 'act', K: 1, n: 2 },
+      { from: 'Read', to: 'Hebb', sign: 'inh', K: 0.01, n: 4 },
+      { from: 'Pre', to: 'Hebb', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Value', to: 'Hebb', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Read', to: 'Astro', sign: 'inh', K: 0.01, n: 4 },
+      { from: 'Pre', to: 'Astro', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Astro', to: 'Ca', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Pre', to: 'Ca', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Read', to: 'Out', sign: 'act', K: 0.01, n: 4, term: 1 },
+      { from: 'Hebb', to: 'Out', sign: 'act', kind: 'linear', K: 1, term: 1 },
+      { from: 'Pre', to: 'Out', sign: 'act', kind: 'linear', K: 1, term: 1 },
+      { from: 'Ca', to: 'Out', sign: 'inh', K: 1e-3, n: 1, term: 1 },
+      { from: 'Value', to: 'Out', sign: 'act', kind: 'linear', K: 1, term: 2 },
+    ],
+    { input: null, output: 'Out', tEnd: 20, nPoints: 2001 },
+  );
 }
 
 export const presets: Preset[] = [
@@ -326,5 +516,23 @@ export const presets: Preset[] = [
           tEnd: 30,
         },
       ),
+  },
+  {
+    id: 'bessonnard2014',
+    name: 'Bessonnard 2014 ICM model (Gata6/Nanog/Fgfr2/ERK)',
+    description: BESSONNARD_DESCRIPTION,
+    build: () => bessonnard2014(),
+  },
+  {
+    id: 'thompson2022',
+    name: 'Thompson 2022 NANOG/GATA6 co-binding (hours)',
+    description: THOMPSON_DESCRIPTION,
+    build: () => thompson2022(),
+  },
+  {
+    id: 'kozachkov2023',
+    name: 'Kozachkov 2023 neuron–astrocyte write/read',
+    description: KOZACHKOV_DESCRIPTION,
+    build: () => kozachkov2023(),
   },
 ];

@@ -49,8 +49,13 @@ export function resetColorSlots(): void {
   slots.clear();
 }
 
-/** undefined (solid) for the first 5 color slots, SLOT_DASH for slots 6–10. */
+/** Long dashes for input-kind nodes (any slot; their color still identifies them). */
+export const INPUT_NODE_DASH = [10, 4];
+
+/** Line style of a node in plots: input nodes long-dashed; other nodes solid for the first
+ *  5 color slots and dash-dot (SLOT_DASH) for slots 6–10. */
 export function nodeDash(motif: Motif, id: NodeId): number[] | undefined {
+  if (motif.nodes.find((n) => n.id === id)?.kind === 'input') return INPUT_NODE_DASH;
   if (!slots.has(id)) syncColorSlots(motif);
   const k = slots.get(id);
   return k !== undefined && k >= 5 ? SLOT_DASH : undefined;

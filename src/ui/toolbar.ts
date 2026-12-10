@@ -14,6 +14,7 @@ export function nodeSelect(
   label: string,
   get: () => NodeId | null,
   set: (id: NodeId | null) => void,
+  allowInputKind = true,
 ): { el: HTMLElement; update(): void } {
   const id = `sel-${label.toLowerCase().replace(/\W+/g, '-')}-${Math.random().toString(36).slice(2, 7)}`;
   const select = h('select', { id });
@@ -23,7 +24,9 @@ export function nodeSelect(
     const cur = get();
     select.replaceChildren(
       h('option', { value: '', text: 'none' }),
-      ...store.motif.nodes.map((n) => h('option', { value: n.id, text: n.label, selected: n.id === cur })),
+      ...store.motif.nodes
+        .filter((n) => allowInputKind || n.kind !== 'input' || n.id === cur)
+        .map((n) => h('option', { value: n.id, text: n.label, selected: n.id === cur })),
     );
     select.value = cur ?? '';
     select.disabled = store.motif.nodes.length === 0;
@@ -38,7 +41,9 @@ export function createToolbar(): Toolbar {
     'select',
     { id: 'preset-select', title: 'Load a preset motif' },
     h('option', { value: '', text: 'Presets…' }),
-    ...api.presets.map((p) => h('option', { value: p.id, text: p.name, title: p.description })),
+    ...presetGroups().map(([label, ps]) =>
+      h('optgroup', { label }, ...ps.map((p) => h('option', { value: p.id, text: p.name, title: p.description }))),
+    ),
   );
   presetSel.addEventListener('change', () => {
     const p = api.presets.find((pp) => pp.id === presetSel.value);
@@ -73,7 +78,7 @@ export function createToolbar(): Toolbar {
     setNote('');
   });
 
-  const inSel = nodeSelect('Input', () => store.motif.input.nodeId, (id) => store.setInputNode(id));
+  const inSel = nodeSelect('Input', () => store.motif.input.nodeId, (id) => store.setInputNode(id), false);
   const outSel = nodeSelect('Output', () => store.motif.outputNodeId, (id) => store.setOutputNode(id));
 
   const finalizeBtn = h('button', { type: 'button', class: 'btn primary finalize', text: 'Finalize ▸' });
@@ -135,4 +140,15 @@ function button(label: string, title: string, onClick: () => void): HTMLButtonEl
   const b = h('button', { type: 'button', class: 'btn', title, text: label });
   b.addEventListener('click', onClick);
   return b;
+}
+
+/** Classic motifs vs paper models (ids/names carrying a publication year, e.g. "bessonnard2014"). */
+function presetGroups(): [string, typeof api.presets][] {
+  const isPaper = (p: (typeof api.presets)[number]) => /(19|20)\d\d/.test(p.id) || /(19|20)\d\d|et al\./.test(p.name);
+  const paper = api.presets.filter(isPaper);
+  const classic = api.presets.filter((p) => !isPaper(p));
+  return [
+    ['Classic motifs', classic],
+    ['Paper models', paper],
+  ].filter(([, ps]) => (ps as unknown[]).length > 0) as [string, typeof api.presets][];
 }

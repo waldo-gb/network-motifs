@@ -128,6 +128,9 @@ export class Dopri5 {
     const der12 = Math.max(Math.abs(der2), Math.sqrt(dnf));
     const h1 = der12 <= 1e-15 ? Math.max(1e-6, h * 1e-3) : Math.pow(0.01 / der12, 1 / 5);
     h = Math.min(100 * h, h1, hmax);
+    // Floor well above the underflow test (0.1·h ≤ |t|·eps): restarting at a late breakpoint with
+    // y ≈ 0 and a large f0 otherwise gives h ≈ 1e-12 and an immediate "step size underflow".
+    h = Math.max(h, Math.min(1e3 * 2.220446049250313e-16 * Math.max(Math.abs(t), 1), hmax));
     return Number.isFinite(h) && h > 0 ? h : Math.min(1e-6, hmax);
   }
 

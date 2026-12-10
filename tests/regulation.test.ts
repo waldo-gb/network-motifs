@@ -68,7 +68,7 @@ describe('compiled RHS', () => {
     expect(out[3]).toBeCloseTo(0.1 + 2 * ((a1 + a2) / 2) * r - 0.5 * 0.6, 13);
   });
   it('linear inhibition is a mass-action sink, not a production factor', () => {
-    const m = motif([X, node('y', 'Y', { beta: 3, alpha: 1 })], [edge('e1', 'x', 'y', { sign: 'inh', kind: 'linear', k: 0.7 })]);
+    const m = motif([X, node('y', 'Y', { beta: 3, alpha: 1 })], [edge('e1', 'x', 'y', { sign: 'inh', kind: 'linear', k: 0.7, term: 1 })]);
     const c = compileMotif(m);
     const out = new Float64Array(2);
     c.rhs(0, Float64Array.from([2, 0.5]), out);
@@ -83,7 +83,7 @@ describe('compiled RHS', () => {
   it('the input edge is just another regulator in the input node logic', () => {
     const m = motif([X, node('y', 'Y', { logic: 'OR' })], [edge('e1', 'x', 'y', { K: 1, n: 1 })]);
     m.input.nodeId = 'y';
-    m.input.edge = { sign: 'act', kind: 'hill', K: 2, n: 1, k: 1 };
+    m.input.edge = { sign: 'act', kind: 'hill', K: 2, n: 1, k: 1, term: 1 };
     m.input.signal = { ...m.input.signal, type: 'constant', level: 2 };
     const out = new Float64Array(2);
     compileMotif(m).rhs(0, Float64Array.from([1, 0]), out);

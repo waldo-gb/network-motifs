@@ -1,15 +1,14 @@
 // Controls column of the Analysis panel: input signal, simulation settings,
 // per-node and per-edge parameters.
-import type { EdgeKind, EdgeParams, Logic, MotifEdge, MotifNode, ParamRef, Sign, SignalType } from '../model/types';
+import type { EdgeKind, EdgeParams, Logic, MotifEdge, MotifNode, ParamRef, Sign } from '../model/types';
 import { h, segmented } from './dom';
 import { store } from './store';
 import { nodeColor, INPUT_COLOR } from './colors';
 import { paramControl, numberField, type Control } from './controls';
+import { signalEditor } from './signal';
+import { makePc, paramInfoMap, kindSelector, logicSelector, termSelector } from './paramui';
 import { nodeSelect } from './toolbar';
 import { api } from '../api';
-
-/** Validation limits (SPEC §6, math-side table). */
-const HARD_MAX = 1e6;
 
 const LOG = (zero = false) => ({ kind: 'log' as const, min: 1e-3, max: 1e3, zero });
 
@@ -64,71 +63,35 @@ export function createParamsPanel(): ParamsPanel {
     return c.el;
   }
 
+  // rebuilt on every rebuild(): labels, TeX and limits come from api.listParams
+  let pc = makePc(new Map());
+
   function edgeParamControls(e: EdgeParams, src: string, dst: string, ref: (key: 'K' | 'n' | 'k') => ParamRef): HTMLElement[] {
     const out: HTMLElement[] = [];
-    if (e.kind === 'hill' || e.sign === 'act') {
+    const nm = `${src}→${dst}`;
+    if (e.kind === 'hill' || e.sign === 'act')
       out.push(
         ctl(
-          paramControl({
-            tex: api.texEdgeParam('K', src, dst),
-            name: `K ${src}→${dst}`,
-            title: e.kind === 'hill' ? 'Activation/repression threshold' : 'Linear scale (production ∝ x/K)',
-            get: () => e.K,
-            set: (v) => {
-              e.K = v;
-              changed();
-            },
-            scale: LOG(),
-            lower: 1e-9,
-            upper: HARD_MAX,
-            sweep: ref('K'),
+          pc(ref('K'), { tex: api.texEdgeParam('K', src, dst), name: `K ${nm}`, title: e.kind === 'hill' ? 'Activation/repression threshold' : 'Linear scale (production ∝ x/K)' }, () => e.K, (v) => ((e.K = v), changed()), LOG()),
+        ),
+      );
+    if (e.kind === 'hill')
+      out.push(
+        ctl(
+          pc(ref('n'), { tex: api.texEdgeParam('n', src, dst), name: `n ${nm}`, title: 'Hill coefficient (cooperativity)' }, () => e.n, (v) => ((e.n = v), changed()), {
+            kind: 'linear',
+            min: 0.5,
+            max: 8,
+            step: 0.1,
           }),
         ),
       );
-    }
-    if (e.kind === 'hill') {
-      out.push(
-        ctl(
-          paramControl({
-            tex: api.texEdgeParam('n', src, dst),
-            name: `n ${src}→${dst}`,
-            title: 'Hill coefficient (cooperativity)',
-            get: () => e.n,
-            set: (v) => {
-              e.n = v;
-              changed();
-            },
-            scale: { kind: 'linear', min: 0.5, max: 8, step: 0.1 },
-            lower: 1e-3,
-            upper: 20,
-            sweep: ref('n'),
-          }),
-        ),
-      );
-    }
-    if (e.kind === 'linear' && e.sign === 'inh') {
-      out.push(
-        ctl(
-          paramControl({
-            tex: api.texEdgeParam('k', src, dst),
-            name: `k ${src}→${dst}`,
-            title: 'Mass-action removal rate',
-            get: () => e.k,
-            set: (v) => {
-              e.k = v;
-              changed();
-            },
-            scale: LOG(true),
-            upper: HARD_MAX,
-            sweep: ref('k'),
-          }),
-        ),
-      );
-    }
+    if (e.kind === 'linear' && e.sign === 'inh')
+      out.push(ctl(pc(ref('k'), { tex: api.texEdgeParam('k', src, dst), name: `k ${nm}`, title: 'Mass-action removal rate' }, () => e.k, (v) => ((e.k = v), changed()), LOG(true))));
     return out;
   }
 
-  function edgeToggles(e: EdgeParams): HTMLElement {
+  function edgeToggles(e: EdgeParams, label: string, targetLogic: Logic | undefined): HTMLElement {
     return h(
       'div',
       { class: 'toggles' },
@@ -156,51 +119,150 @@ export function createParamsPanel(): ParamsPanel {
           structural();
         },
       ),
+      targetLogic === 'SUM' && !(e.kind === 'linear' && e.sign === 'inh')
+        ? h('span', { class: 'toggles' }, h('span', { class: 'muted small' }, 'term'), termSelector(e, label, structural))
+        : null,
     );
+  }
+
+  /** SUM groups (1..4) used by the regulators of node n. */
+  function usedGroups(n: MotifNode): number[] {
+    const m = store.motif;
+    const regs: EdgeParams[] = m.edges.filter((e) => e.to === n.id);
+    if (m.input.nodeId === n.id) regs.push(m.input.edge);
+    const g = new Set(regs.filter((e) => !(e.kind === 'linear' && e.sign === 'inh')).map((e) => e.term ?? 1).filter((x) => x >= 1 && x <= 4));
+    return [...g].sort();
+  }
+
+  function sumSection(n: MotifNode): HTMLElement {
+    if (!Array.isArray(n.termWeights) || n.termWeights.length < 4) n.termWeights = [1, 1, 1, 1];
+    const groups = usedGroups(n);
+    const L = n.label;
+    return h(
+      'div',
+      { class: 'subcard' },
+      h('div', { class: 'subcard-title' }, 'SUM term weights'),
+      groups.length
+        ? null
+        : h('div', { class: 'muted small', text: 'No regulator is in a term group (all gates): the sum is 1. Set a term on the incoming edges.' }),
+      ...groups.map((g) =>
+        ctl(
+          pc({ target: 'termWeight', nodeId: n.id, term: g }, { tex: `w_{${g}}`, name: `w${g} ${L}`, title: `Weight of term group ${g}` }, () => n.termWeights[g - 1], (v) => ((n.termWeights[g - 1] = v), changed()), LOG(true)),
+        ),
+      ),
+    );
+  }
+
+  function occupancySection(n: MotifNode): HTMLElement {
+    const m = store.motif;
+    if (!n.occupancy) n.occupancy = { coop: {}, activity: {} };
+    const occ = n.occupancy;
+    let states: ReturnType<typeof api.occupancyStates> = [];
+    let pairs: ReturnType<typeof api.occupancyPairs> = [];
+    let err = '';
+    try {
+      states = api.occupancyStates(m, n.id);
+      pairs = api.occupancyPairs(m, n.id);
+    } catch (e) {
+      err = (e as Error).message;
+    }
+    const nReg = states.length ? Math.round(Math.log2(states.length)) : 0;
+    const box = h('div', { class: 'subcard' }, h('div', { class: 'subcard-title' }, `Shared binding site · ${nReg} regulator${nReg === 1 ? '' : 's'}`));
+    if (err || nReg > 4) {
+      box.append(
+        h('div', { class: 'banner warn small', text: err || `OCCUPANCY supports at most 4 regulators (this node has ${nReg}); validation will reject the motif. Remove regulators or change the logic.` }),
+      );
+      return box;
+    }
+    if (!nReg) {
+      box.append(h('div', { class: 'muted small', text: 'No regulators yet: F = 0 (empty site inactive).' }));
+      return box;
+    }
+    if (pairs.length) {
+      box.append(h('div', { class: 'muted small', text: 'Pairwise cooperativity ω (<1 competition, >1 recruitment)' }));
+      for (const pr of pairs)
+        box.append(
+          ctl(
+            pc({ target: 'coop', nodeId: n.id, pair: pr.key }, { tex: `\\omega_{\\text{${texSafe(pr.label)}}}`, name: `omega ${pr.label} ${n.label}`, title: `Cooperativity of ${pr.label}` }, () => occ.coop[pr.key] ?? 1, (v) => ((occ.coop[pr.key] = v), changed()), {
+              kind: 'log',
+              min: 1e-3,
+              max: 1e3,
+            }),
+          ),
+        );
+    }
+    box.append(h('div', { class: 'muted small', text: 'Activity of each bound state (0–1)' }));
+    for (const st of states)
+      box.append(
+        ctl(
+          pc({ target: 'activity', nodeId: n.id, state: st.key }, { tex: `a_{\\text{${texSafe(st.label)}}}`, name: `activity ${st.label} ${n.label}`, title: `Transcriptional activity of state “${st.label}”` }, () => occ.activity[st.key] ?? st.defaultActivity, (v) => ((occ.activity[st.key] = v), changed()), {
+            kind: 'linear',
+            min: 0,
+            max: 1,
+            step: 0.01,
+          }),
+        ),
+      );
+    return box;
   }
 
   function nodeCard(n: MotifNode): HTMLElement {
     const m = store.motif;
     const L = n.label;
-    const tags = [m.input.nodeId === n.id ? 'input' : '', m.outputNodeId === n.id ? 'output' : ''].filter(Boolean);
+    const kind = n.kind ?? 'species';
+    const tags = [kind !== 'species' ? kind : '', m.input.nodeId === n.id ? 'I(t)' : '', m.outputNodeId === n.id ? 'output' : ''].filter(Boolean);
     const nref = (key: 'beta' | 'alpha' | 'basal' | 'x0'): ParamRef => ({ target: 'node', nodeId: n.id, key });
+    const body: (HTMLElement | null)[] = [h('div', { class: 'toggles' }, h('span', { class: 'muted small' }, 'Kind'), kindSelector(n, structural))];
+    if (kind === 'input') {
+      const ed = signalEditor({
+        sig: n.signal,
+        sym: L,
+        namePrefix: `${L} signal`,
+        ref: (key) => ({ target: 'nodeSignal', nodeId: n.id, key }),
+        tMax: () => Math.max(1, m.sim.tEnd),
+        pc,
+        changed,
+      });
+      controls.push(ed);
+      body.push(h('div', { class: 'muted small', text: `${L} is clamped to its signal; it has no ODE and cannot be regulated.` }), ed.el);
+    } else {
+      body.push(h('div', { class: 'toggles' }, h('span', { class: 'muted small' }, 'Logic'), logicSelector(n, structural)));
+      body.push(
+        ctl(pc(nref('beta'), { tex: api.texParam('beta', L), name: `beta ${L}`, title: 'Maximal production rate' }, () => n.beta, (v) => ((n.beta = v), changed()), LOG(true))),
+        ctl(pc(nref('alpha'), { tex: api.texParam('alpha', L), name: `alpha ${L}`, title: 'Degradation / dilution rate' }, () => n.alpha, (v) => ((n.alpha = v), changed()), LOG(true))),
+        ctl(pc(nref('basal'), { tex: api.texParam('basal', L), name: `basal ${L}`, title: 'Basal (leak) production; leftmost slider position = 0' }, () => n.basal, (v) => ((n.basal = v), changed()), LOG(true))),
+        ctl(
+          pc(nref('x0'), { tex: api.texParam('x0', L), name: `initial ${L}`, title: 'Initial condition' }, () => n.x0, (v) => ((n.x0 = v), changed()), {
+            kind: 'linear',
+            min: 0,
+            max: () => (kind === 'switch' ? 1 : Math.max(10, Math.ceil(n.x0 * 1.5))),
+            step: 0.01,
+          }),
+        ),
+      );
+      if (kind === 'switch') {
+        const sp = n.switchParams;
+        const sref = (key: 'Ka' | 'vi' | 'Ki'): ParamRef => ({ target: 'switch', nodeId: n.id, key });
+        body.push(
+          h(
+            'div',
+            { class: 'subcard' },
+            h('div', { class: 'subcard-title' }, 'Goldbeter–Koshland switch'),
+            ctl(pc(sref('Ka'), { tex: `K_{a,${api.texLabel(L)}}`, name: `Ka ${L}`, title: 'Michaelis constant of activation (relative to total)' }, () => sp.Ka, (v) => ((sp.Ka = v), changed()), LOG())),
+            ctl(pc(sref('vi'), { tex: `v_{i,${api.texLabel(L)}}`, name: `vi ${L}`, title: 'Maximal inactivation rate' }, () => sp.vi, (v) => ((sp.vi = v), changed()), LOG(true))),
+            ctl(pc(sref('Ki'), { tex: `K_{i,${api.texLabel(L)}}`, name: `Ki ${L}`, title: 'Michaelis constant of inactivation' }, () => sp.Ki, (v) => ((sp.Ki = v), changed()), LOG())),
+          ),
+        );
+      }
+      if (n.logic === 'SUM') body.push(sumSection(n));
+      if (n.logic === 'OCCUPANCY') body.push(occupancySection(n));
+    }
     return card(
       `node:${n.id}`,
       m.nodes.length <= 3,
-      h('span', {}, h('span', { class: 'dot', style: `background:${nodeColor(m, n.id)}` }), `Node ${L}`, ...tags.map((t) => h('span', { class: `tag ${t}` }, t))),
+      h('span', {}, h('span', { class: 'dot', style: `background:${nodeColor(m, n.id)}` }), `Node ${L}`, ...tags.map((t) => h('span', { class: `tag ${t === 'I(t)' ? 'input' : t}` }, t))),
       'node-card',
-      h(
-        'div',
-        { class: 'toggles' },
-        h('span', { class: 'muted small' }, 'Logic'),
-        segmented<Logic>(
-          `Logic of ${L}`,
-          [
-            { value: 'AND', label: 'AND', title: 'Product of regulation terms' },
-            { value: 'OR', label: 'OR', title: 'Average of activators × product of repressors' },
-          ],
-          n.logic,
-          (v) => {
-            n.logic = v;
-            changed();
-          },
-        ),
-      ),
-      ctl(paramControl({ tex: api.texParam('beta', L), name: `beta ${L}`, title: 'Maximal production rate', get: () => n.beta, set: (v) => ((n.beta = v), changed()), scale: LOG(true), upper: HARD_MAX, sweep: nref('beta') })),
-      ctl(paramControl({ tex: api.texParam('alpha', L), name: `alpha ${L}`, title: 'Degradation / dilution rate', get: () => n.alpha, set: (v) => ((n.alpha = v), changed()), scale: LOG(true), upper: HARD_MAX, sweep: nref('alpha') })),
-      ctl(paramControl({ tex: api.texParam('basal', L), name: `basal ${L}`, title: 'Basal (leak) production; leftmost slider position = 0', get: () => n.basal, set: (v) => ((n.basal = v), changed()), scale: LOG(true), upper: HARD_MAX, sweep: nref('basal') })),
-      ctl(
-        paramControl({
-          tex: api.texParam('x0', L),
-          name: `initial ${L}`,
-          title: 'Initial condition',
-          get: () => n.x0,
-          set: (v) => ((n.x0 = v), changed()),
-          scale: { kind: 'linear', min: 0, max: () => Math.max(10, Math.ceil(n.x0 * 1.5)), step: 0.01 },
-          upper: HARD_MAX,
-          sweep: nref('x0'),
-        }),
-      ),
+      ...body,
     );
   }
 
@@ -220,72 +282,37 @@ export function createParamsPanel(): ParamsPanel {
         h('span', { class: 'dot', style: `background:${nodeColor(m, b.id)}` }),
         b.label,
         e.from === e.to ? h('span', { class: 'muted small' }, ' self-loop') : null,
+        b.logic === 'SUM' && !(e.kind === 'linear' && e.sign === 'inh') ? h('span', { class: 'tag' }, (e.term ?? 1) === 0 ? 'gate' : `term ${e.term ?? 1}`) : null,
       ),
       'edge-card',
-      edgeToggles(e),
+      edgeToggles(e, `${a.label}→${b.label}`, b.logic),
       ...edgeParamControls(e, a.label, b.label, (key) => ({ target: 'edge', edgeId: e.id, key })),
     );
   }
 
   function inputCard(): HTMLElement {
     const m = store.motif;
-    const sig = m.input.signal;
-    const fields = h('div', { class: 'signal-fields' });
-    const tMax = () => Math.max(1, m.sim.tEnd);
-    const renderFields = () => {
-      // drop old controls belonging to this block
-      const keep = new Set(Array.from(fields.children));
-      controls = controls.filter((c) => !keep.has(c.el));
-      fields.replaceChildren(
-        ctl(paramControl({ tex: 'I_{\\max}', name: 'input level', title: 'Input amplitude (leftmost = 0)', get: () => sig.level, set: (v) => ((sig.level = v), changed()), scale: LOG(true), upper: HARD_MAX, sweep: { target: 'signal', key: 'level' } })),
-      );
-      if (sig.type === 'step' || sig.type === 'pulse')
-        fields.append(ctl(paramControl({ tex: 't_{\\mathrm{on}}', name: 'input on time', get: () => sig.tOn, set: (v) => ((sig.tOn = v), changed()), scale: { kind: 'linear', min: 0, max: tMax, step: 0.01 }, upper: 1e5, sweep: { target: 'signal', key: 'tOn' } })));
-      if (sig.type === 'pulse')
-        fields.append(ctl(paramControl({ tex: 't_{\\mathrm{off}}', name: 'input off time', get: () => sig.tOff, set: (v) => ((sig.tOff = v), changed()), scale: { kind: 'linear', min: 0, max: tMax, step: 0.01 }, upper: 1e5, sweep: { target: 'signal', key: 'tOff' } })));
-      if (sig.type === 'sine')
-        fields.append(ctl(paramControl({ tex: 'T_{I}', name: 'input period', title: 'Period of the sine input', get: () => sig.period, set: (v) => ((sig.period = v), changed()), scale: LOG(), strict: true, upper: 1e6, sweep: { target: 'signal', key: 'period' } })));
-    };
-    renderFields();
-    const inSel = nodeSelect('Input node', () => m.input.nodeId, (id) => store.setInputNode(id));
+    const ed = signalEditor({
+      sig: m.input.signal,
+      sym: 'I',
+      namePrefix: 'input',
+      ref: (key) => ({ target: 'signal', key }),
+      tMax: () => Math.max(1, m.sim.tEnd),
+      pc,
+      changed,
+    });
+    controls.push(ed);
+    const inSel = nodeSelect('Input node', () => m.input.nodeId, (id) => store.setInputNode(id), false);
     const outSel = nodeSelect('Output node', () => m.outputNodeId, (id) => store.setOutputNode(id));
     selects.push(inSel, outSel);
     const inNode = store.node(m.input.nodeId);
-    const eqHint: Record<SignalType, string> = {
-      constant: 'I(t) = level',
-      step: 'I(t) = level for t ≥ t_on, else 0',
-      pulse: 'I(t) = level for t_on ≤ t < t_off, else 0',
-      sine: 'I(t) = level·(1 + sin 2πt/T)/2',
-    };
-    const hint = h('div', { class: 'muted small', text: eqHint[sig.type] });
     return card(
       'input',
       true,
       'Input signal I(t)',
       'input-card',
       h('div', { class: 'row2' }, inSel.el, outSel.el),
-      h(
-        'div',
-        { class: 'toggles' },
-        segmented<SignalType>(
-          'Signal type',
-          [
-            { value: 'constant', label: 'Constant' },
-            { value: 'step', label: 'Step' },
-            { value: 'pulse', label: 'Pulse' },
-            { value: 'sine', label: 'Sine' },
-          ],
-          sig.type,
-          (v) => {
-            sig.type = v;
-            hint.textContent = eqHint[v];
-            renderFields();
-            changed();
-          },
-        ),
-      ),
-      hint,
-      fields,
+      ed.el,
       inNode
         ? h(
             'div',
@@ -298,9 +325,9 @@ export function createParamsPanel(): ParamsPanel {
               h('span', { class: 'edge-glyph' }, m.input.edge.sign === 'act' ? ' → ' : ' ⊣ '),
               h('span', { class: 'dot', style: `background:${nodeColor(m, inNode.id)}` }),
               inNode.label,
-              h('span', { class: 'muted small' }, '\u00a0· input edge'),
+              h('span', { class: 'muted small' }, ' · input edge'),
             ),
-            edgeToggles(m.input.edge),
+            edgeToggles(m.input.edge, `I→${inNode.label}`, inNode.logic),
             ...edgeParamControls(m.input.edge, 'I', inNode.label, (key) => ({ target: 'inputEdge', key })),
           )
         : h('div', { class: 'muted small', text: 'No input node selected: I(t) affects nothing.' }),
@@ -343,6 +370,7 @@ export function createParamsPanel(): ParamsPanel {
     selects = [];
     groupDetails = [];
     const m = store.motif;
+    pc = makePc(paramInfoMap(m));
     // forget state of removed nodes/edges
     const live = new Set(['input', 'sim', ...m.nodes.map((n) => `node:${n.id}`), ...m.edges.map((e) => `edge:${e.id}`)]);
     for (const k of [...openState.keys()]) if (!live.has(k)) openState.delete(k);
@@ -362,4 +390,9 @@ export function createParamsPanel(): ParamsPanel {
   }
 
   return { el, rebuild, refresh };
+}
+
+/** Make a free-text label safe inside \text{...}. */
+function texSafe(s: string): string {
+  return s.replace(/[\\{}$&#^_%~]/g, '');
 }

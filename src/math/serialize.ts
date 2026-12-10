@@ -1,7 +1,20 @@
 // JSON (de)serialization with validation, and CSV export.
 import type { EdgeParams, InputSignal, Motif, MotifEdge, MotifNode, ParamSweepResult, SimResult, SweepResult } from '../model/types';
 import { idProblem, labelProblem, validate } from './validate';
-import { createEmptyMotif, DEFAULT_EDGE_PARAMS, DEFAULT_NODE_PARAMS, DEFAULT_SIGNAL, DEFAULT_SIM, MAX_NODES, NODE_LABELS } from '../model/defaults';
+import {
+  createEmptyMotif,
+  DEFAULT_EDGE_PARAMS,
+  DEFAULT_NODE_PARAMS,
+  DEFAULT_SIGNAL,
+  DEFAULT_SIM,
+  DEFAULT_SWITCH,
+  DEFAULT_TERM_WEIGHTS,
+  defaultSignal,
+  MAX_NODES,
+  NODE_LABELS,
+} from '../model/defaults';
+import type { OccupancyParams, SwitchParams } from '../model/types';
+import { LOGICS, NODE_KINDS, SIGNAL_TYPES } from './validate';
 
 export function toJSON(motif: Motif): string {
   return JSON.stringify(motif, null, 2);
@@ -52,7 +65,78 @@ function edgeParams(o: Obj, path: string, defSign: 'act' | 'inh' = 'act'): EdgeP
     K: num(o, 'K', path, DEFAULT_EDGE_PARAMS.K, pos),
     n: num(o, 'n', path, DEFAULT_EDGE_PARAMS.n, pos),
     k: num(o, 'k', path, DEFAULT_EDGE_PARAMS.k, nonNeg),
+    term: num(o, 'term', path, DEFAULT_EDGE_PARAMS.term, (v) =>
+      Number.isInteger(v) && v >= 0 && v <= 4 ? null : `must be 0 (gate) or a group 1–4 (got ${v})`,
+    ),
   };
+}
+
+function parseSignal(rs: unknown, path: string): InputSignal {
+  if (rs === undefined || rs === null) return defaultSignal();
+  if (!isObj(rs)) fail(path, 'must be an object');
+  let steps: { t: number; value: number }[] = [];
+  if (rs.steps !== undefined && rs.steps !== null) {
+    if (!Array.isArray(rs.steps)) fail(`${path}.steps`, 'must be an array of {t, value}');
+    steps = rs.steps.map((st, i) => {
+      const sp = `${path}.steps[${i}]`;
+      if (!isObj(st)) fail(sp, 'must be an object {t, value}');
+      if (st.t === undefined || st.value === undefined) fail(sp, 'needs both t and value');
+      return { t: num(st, 't', sp, 0, nonNeg), value: num(st, 'value', sp, 0, nonNeg) };
+    });
+  }
+  return {
+    type: oneOf(rs, 'type', path, SIGNAL_TYPES, DEFAULT_SIGNAL.type),
+    level: num(rs, 'level', path, DEFAULT_SIGNAL.level, nonNeg),
+    tOn: num(rs, 'tOn', path, DEFAULT_SIGNAL.tOn),
+    tOff: num(rs, 'tOff', path, DEFAULT_SIGNAL.tOff),
+    period: num(rs, 'period', path, DEFAULT_SIGNAL.period, pos),
+    duty: num(rs, 'duty', path, DEFAULT_SIGNAL.duty),
+    low: num(rs, 'low', path, DEFAULT_SIGNAL.low, nonNeg),
+    steps,
+  };
+}
+
+const RECORD_KEY_RE = /^[A-Za-z0-9_|+-]{0,200}$/;
+
+/** A string → number record (cooperativities, activities) with safe keys. */
+function numRecord(o: Obj, key: string, path: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  const v = o[key];
+  if (v === undefined || v === null) return out;
+  if (!isObj(v)) fail(`${path}.${key}`, 'must be an object');
+  for (const k of Object.keys(v)) {
+    if (!RECORD_KEY_RE.test(k) || k === '__proto__' || k === 'constructor' || k === 'prototype')
+      fail(`${path}.${key}`, `has an invalid key ${JSON.stringify(k)}`);
+    const x = v[k];
+    if (typeof x !== 'number' || !Number.isFinite(x)) fail(`${path}.${key}["${k}"]`, `must be a finite number (got ${JSON.stringify(x)})`);
+    Object.defineProperty(out, k, { value: x, enumerable: true, writable: true, configurable: true });
+  }
+  return out;
+}
+
+function parseOccupancy(v: unknown, path: string): OccupancyParams {
+  if (v === undefined || v === null) return { coop: {}, activity: {} };
+  if (!isObj(v)) fail(path, 'must be an object');
+  return { coop: numRecord(v, 'coop', path), activity: numRecord(v, 'activity', path) };
+}
+
+function parseSwitch(v: unknown, path: string): SwitchParams {
+  if (v === undefined || v === null) return { ...DEFAULT_SWITCH };
+  if (!isObj(v)) fail(path, 'must be an object');
+  return {
+    Ka: num(v, 'Ka', path, DEFAULT_SWITCH.Ka, pos),
+    vi: num(v, 'vi', path, DEFAULT_SWITCH.vi, nonNeg),
+    Ki: num(v, 'Ki', path, DEFAULT_SWITCH.Ki, pos),
+  };
+}
+
+function parseTermWeights(v: unknown, path: string): number[] {
+  if (v === undefined || v === null) return [...DEFAULT_TERM_WEIGHTS];
+  if (!Array.isArray(v) || v.length !== 4) fail(path, 'must be a list of 4 numbers');
+  return v.map((w, g) => {
+    if (typeof w !== 'number' || !Number.isFinite(w) || w < 0) fail(`${path}[${g}]`, `must be a finite number ≥ 0 (got ${JSON.stringify(w)})`);
+    return w;
+  });
 }
 
 /** Parse and validate a motif JSON document. Missing optional fields get defaults. Throws Error with a readable message. */
@@ -73,7 +157,8 @@ export function fromJSON(text: string): Motif {
 
 function parseMotif(raw: unknown): Motif {
   if (!isObj(raw)) fail('top level', 'must be a JSON object with "nodes" and "edges"');
-  if (raw.version !== undefined && raw.version !== 1) fail('version', `is not supported (got ${JSON.stringify(raw.version)}, expected 1)`);
+  if (raw.version !== undefined && raw.version !== 1 && raw.version !== 2)
+    fail('version', `is not supported (got ${JSON.stringify(raw.version)}, expected 1 or 2)`);
   if (!Array.isArray(raw.nodes)) fail('"nodes"', 'must be an array');
   if (raw.nodes.length > MAX_NODES) fail('"nodes"', `has ${raw.nodes.length} entries (maximum is ${MAX_NODES})`);
   const base = createEmptyMotif();
@@ -98,7 +183,12 @@ function parseMotif(raw: unknown): Motif {
       alpha: num(v, 'alpha', p, DEFAULT_NODE_PARAMS.alpha, nonNeg),
       basal: num(v, 'basal', p, DEFAULT_NODE_PARAMS.basal, nonNeg),
       x0: num(v, 'x0', p, DEFAULT_NODE_PARAMS.x0, nonNeg),
-      logic: oneOf(v, 'logic', p, ['AND', 'OR'] as const, DEFAULT_NODE_PARAMS.logic),
+      logic: oneOf(v, 'logic', p, LOGICS, DEFAULT_NODE_PARAMS.logic),
+      kind: oneOf(v, 'kind', p, NODE_KINDS, 'species'),
+      signal: parseSignal(v.signal, `${p}.signal`),
+      switchParams: parseSwitch(v.switchParams, `${p}.switchParams`),
+      termWeights: parseTermWeights(v.termWeights, `${p}.termWeights`),
+      occupancy: parseOccupancy(v.occupancy, `${p}.occupancy`),
     };
   });
   const ids = new Set<string>();
@@ -168,18 +258,7 @@ function parseMotif(raw: unknown): Motif {
       if (!isObj(ri.edge)) fail('input.edge', 'must be an object');
       edge = edgeParams(ri.edge, 'input.edge');
     }
-    let signal: InputSignal = { ...DEFAULT_SIGNAL };
-    if (ri.signal !== undefined && ri.signal !== null) {
-      const rs = ri.signal;
-      if (!isObj(rs)) fail('input.signal', 'must be an object');
-      signal = {
-        type: oneOf(rs, 'type', 'input.signal', ['constant', 'step', 'pulse', 'sine'] as const, DEFAULT_SIGNAL.type),
-        level: num(rs, 'level', 'input.signal', DEFAULT_SIGNAL.level, nonNeg),
-        tOn: num(rs, 'tOn', 'input.signal', DEFAULT_SIGNAL.tOn),
-        tOff: num(rs, 'tOff', 'input.signal', DEFAULT_SIGNAL.tOff),
-        period: num(rs, 'period', 'input.signal', DEFAULT_SIGNAL.period, pos),
-      };
-    }
+    const signal = parseSignal(ri.signal, 'input.signal');
     input = { nodeId, edge, signal };
   } else {
     input = { ...base.input, nodeId: nodes[0]?.id ?? null };
@@ -206,7 +285,7 @@ function parseMotif(raw: unknown): Motif {
     };
   }
 
-  const motif: Motif = { version: 1, nodes, edges, input, outputNodeId, sim };
+  const motif: Motif = { version: 2, nodes, edges, input, outputNodeId, sim };
   const errors = validate(motif).filter((i) => i.level === 'error');
   if (errors.length) throw new ParseError(`Invalid motif file: ${errors.map((e) => e.message).join(' ')}`);
   return motif;

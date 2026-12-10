@@ -1,0 +1,537 @@
+{
+  "version": 2,
+  "nodes": [
+    {
+      "id": "n1",
+      "label": "Token",
+      "x": 80,
+      "y": 80,
+      "beta": 1,
+      "alpha": 1,
+      "basal": 0,
+      "x0": 0,
+      "logic": "AND",
+      "kind": "input",
+      "signal": {
+        "type": "steps",
+        "level": 1,
+        "tOn": 5,
+        "tOff": 15,
+        "period": 10,
+        "duty": 0.5,
+        "low": 0,
+        "steps": [
+          {
+            "t": 1,
+            "value": 1
+          },
+          {
+            "t": 3,
+            "value": 0
+          },
+          {
+            "t": 4,
+            "value": 3
+          },
+          {
+            "t": 6,
+            "value": 0
+          },
+          {
+            "t": 7,
+            "value": 0.5
+          },
+          {
+            "t": 9,
+            "value": 0
+          },
+          {
+            "t": 12,
+            "value": 2
+          },
+          {
+            "t": 14,
+            "value": 0
+          },
+          {
+            "t": 16,
+            "value": 0.5
+          },
+          {
+            "t": 18,
+            "value": 0
+          }
+        ]
+      },
+      "switchParams": {
+        "Ka": 0.1,
+        "vi": 1,
+        "Ki": 0.1
+      },
+      "termWeights": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "occupancy": {
+        "coop": {},
+        "activity": {}
+      }
+    },
+    {
+      "id": "n2",
+      "label": "Value",
+      "x": 80,
+      "y": 220,
+      "beta": 1,
+      "alpha": 1,
+      "basal": 0,
+      "x0": 0,
+      "logic": "AND",
+      "kind": "input",
+      "signal": {
+        "type": "steps",
+        "level": 1,
+        "tOn": 5,
+        "tOff": 15,
+        "period": 10,
+        "duty": 0.5,
+        "low": 0,
+        "steps": [
+          {
+            "t": 1,
+            "value": 0.2
+          },
+          {
+            "t": 4,
+            "value": 1
+          },
+          {
+            "t": 7,
+            "value": 0.6
+          },
+          {
+            "t": 10,
+            "value": 0
+          }
+        ]
+      },
+      "switchParams": {
+        "Ka": 0.1,
+        "vi": 1,
+        "Ki": 0.1
+      },
+      "termWeights": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "occupancy": {
+        "coop": {},
+        "activity": {}
+      }
+    },
+    {
+      "id": "n3",
+      "label": "Read",
+      "x": 80,
+      "y": 360,
+      "beta": 1,
+      "alpha": 1,
+      "basal": 0,
+      "x0": 0,
+      "logic": "AND",
+      "kind": "input",
+      "signal": {
+        "type": "steps",
+        "level": 1,
+        "tOn": 5,
+        "tOff": 15,
+        "period": 10,
+        "duty": 0.5,
+        "low": 0,
+        "steps": [
+          {
+            "t": 10.5,
+            "value": 1
+          }
+        ]
+      },
+      "switchParams": {
+        "Ka": 0.1,
+        "vi": 1,
+        "Ki": 0.1
+      },
+      "termWeights": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "occupancy": {
+        "coop": {},
+        "activity": {}
+      }
+    },
+    {
+      "id": "n4",
+      "label": "Pre",
+      "x": 250,
+      "y": 80,
+      "beta": 10,
+      "alpha": 10,
+      "basal": 0,
+      "x0": 0,
+      "logic": "AND",
+      "kind": "species",
+      "signal": {
+        "type": "constant",
+        "level": 1,
+        "tOn": 5,
+        "tOff": 15,
+        "period": 10,
+        "duty": 0.5,
+        "low": 0,
+        "steps": []
+      },
+      "switchParams": {
+        "Ka": 0.1,
+        "vi": 1,
+        "Ki": 0.1
+      },
+      "termWeights": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "occupancy": {
+        "coop": {},
+        "activity": {}
+      }
+    },
+    {
+      "id": "n5",
+      "label": "Hebb",
+      "x": 420,
+      "y": 220,
+      "beta": 1,
+      "alpha": 0.001,
+      "basal": 0,
+      "x0": 0,
+      "logic": "AND",
+      "kind": "species",
+      "signal": {
+        "type": "constant",
+        "level": 1,
+        "tOn": 5,
+        "tOff": 15,
+        "period": 10,
+        "duty": 0.5,
+        "low": 0,
+        "steps": []
+      },
+      "switchParams": {
+        "Ka": 0.1,
+        "vi": 1,
+        "Ki": 0.1
+      },
+      "termWeights": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "occupancy": {
+        "coop": {},
+        "activity": {}
+      }
+    },
+    {
+      "id": "n6",
+      "label": "Astro",
+      "x": 250,
+      "y": 360,
+      "beta": 1,
+      "alpha": 0.001,
+      "basal": 0,
+      "x0": 0,
+      "logic": "AND",
+      "kind": "species",
+      "signal": {
+        "type": "constant",
+        "level": 1,
+        "tOn": 5,
+        "tOff": 15,
+        "period": 10,
+        "duty": 0.5,
+        "low": 0,
+        "steps": []
+      },
+      "switchParams": {
+        "Ka": 0.1,
+        "vi": 1,
+        "Ki": 0.1
+      },
+      "termWeights": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "occupancy": {
+        "coop": {},
+        "activity": {}
+      }
+    },
+    {
+      "id": "n7",
+      "label": "Ca",
+      "x": 420,
+      "y": 360,
+      "beta": 200,
+      "alpha": 200,
+      "basal": 0,
+      "x0": 0,
+      "logic": "AND",
+      "kind": "species",
+      "signal": {
+        "type": "constant",
+        "level": 1,
+        "tOn": 5,
+        "tOff": 15,
+        "period": 10,
+        "duty": 0.5,
+        "low": 0,
+        "steps": []
+      },
+      "switchParams": {
+        "Ka": 0.1,
+        "vi": 1,
+        "Ki": 0.1
+      },
+      "termWeights": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "occupancy": {
+        "coop": {},
+        "activity": {}
+      }
+    },
+    {
+      "id": "n8",
+      "label": "Out",
+      "x": 590,
+      "y": 220,
+      "beta": 20,
+      "alpha": 20,
+      "basal": 0,
+      "x0": 0,
+      "logic": "SUM",
+      "kind": "species",
+      "signal": {
+        "type": "constant",
+        "level": 1,
+        "tOn": 5,
+        "tOff": 15,
+        "period": 10,
+        "duty": 0.5,
+        "low": 0,
+        "steps": []
+      },
+      "switchParams": {
+        "Ka": 0.1,
+        "vi": 1,
+        "Ki": 0.1
+      },
+      "termWeights": [
+        1000,
+        1,
+        1,
+        1
+      ],
+      "occupancy": {
+        "coop": {},
+        "activity": {}
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "n1",
+      "to": "n4",
+      "sign": "act",
+      "kind": "hill",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e2",
+      "from": "n3",
+      "to": "n5",
+      "sign": "inh",
+      "kind": "hill",
+      "K": 0.01,
+      "n": 4,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e3",
+      "from": "n4",
+      "to": "n5",
+      "sign": "act",
+      "kind": "linear",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e4",
+      "from": "n2",
+      "to": "n5",
+      "sign": "act",
+      "kind": "linear",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e5",
+      "from": "n3",
+      "to": "n6",
+      "sign": "inh",
+      "kind": "hill",
+      "K": 0.01,
+      "n": 4,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e6",
+      "from": "n4",
+      "to": "n6",
+      "sign": "act",
+      "kind": "linear",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e7",
+      "from": "n6",
+      "to": "n7",
+      "sign": "act",
+      "kind": "linear",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e8",
+      "from": "n4",
+      "to": "n7",
+      "sign": "act",
+      "kind": "linear",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e9",
+      "from": "n3",
+      "to": "n8",
+      "sign": "act",
+      "kind": "hill",
+      "K": 0.01,
+      "n": 4,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e10",
+      "from": "n5",
+      "to": "n8",
+      "sign": "act",
+      "kind": "linear",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e11",
+      "from": "n4",
+      "to": "n8",
+      "sign": "act",
+      "kind": "linear",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e12",
+      "from": "n7",
+      "to": "n8",
+      "sign": "inh",
+      "kind": "hill",
+      "K": 0.001,
+      "n": 1,
+      "k": 1,
+      "term": 1
+    },
+    {
+      "id": "e13",
+      "from": "n2",
+      "to": "n8",
+      "sign": "act",
+      "kind": "linear",
+      "K": 1,
+      "n": 2,
+      "k": 1,
+      "term": 2
+    }
+  ],
+  "input": {
+    "nodeId": null,
+    "edge": {
+      "sign": "act",
+      "kind": "hill",
+      "K": 0.5,
+      "n": 2,
+      "k": 1,
+      "term": 1
+    },
+    "signal": {
+      "type": "constant",
+      "level": 1,
+      "tOn": 5,
+      "tOff": 15,
+      "period": 10,
+      "duty": 0.5,
+      "low": 0,
+      "steps": []
+    }
+  },
+  "outputNodeId": "n8",
+  "sim": {
+    "tEnd": 20,
+    "nPoints": 2001,
+    "rtol": 0.000001,
+    "atol": 1e-9
+  }
+}

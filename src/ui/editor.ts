@@ -245,11 +245,25 @@ export function createEditor(): Editor {
         'data-node': n.id,
         transform: `translate(${n.x},${n.y})`,
       });
-      g.append(s('title', { text: `${n.label}${isOut ? ' (output)' : ''}${m.input.nodeId === n.id ? ' (input)' : ''}` }));
-      if (selected) g.append(s('circle', { class: 'sel-ring', r: NODE_R + (isOut ? 11 : 6) }));
-      if (isOut) g.append(s('circle', { class: 'out-ring', r: NODE_R + 5 }));
+      g.append(s('title', { text: `${n.label}${n.kind === 'input' ? ' (input node)' : n.kind === 'switch' ? ' (switch)' : ''}${isOut ? ' (output)' : ''}${m.input.nodeId === n.id ? ' (receives I)' : ''}` }));
+      const kind = n.kind ?? 'species';
+      // input nodes: rounded squares; switch nodes: double ring
+      const ring = (cls: string, r: number) =>
+        kind === 'input'
+          ? s('rect', { class: cls, x: -r, y: -r, width: 2 * r, height: 2 * r, rx: 8 + (r - NODE_R) })
+          : s('circle', { class: cls, r });
+      g.setAttribute('data-kind', kind);
+      if (selected) g.append(ring('sel-ring', NODE_R + (isOut ? 11 : 6)));
+      if (isOut) g.append(ring('out-ring', NODE_R + 5));
       const dash = nodeDash(m, n.id);
-      g.append(s('circle', { class: 'body', r: NODE_R, fill: color, stroke: color, 'stroke-dasharray': dash ? dash.join(' ') : undefined }));
+      const dashAttr = dash ? dash.join(' ') : undefined;
+      if (kind === 'input') {
+        const hs = NODE_R - 2;
+        g.append(s('rect', { class: 'body', x: -hs, y: -hs, width: 2 * hs, height: 2 * hs, rx: 8, fill: color, stroke: color, 'stroke-dasharray': dashAttr }));
+      } else {
+        g.append(s('circle', { class: 'body', r: NODE_R, fill: color, stroke: color, 'stroke-dasharray': dashAttr }));
+        if (kind === 'switch') g.append(s('circle', { class: 'inner-ring', r: NODE_R - 5, stroke: color }));
+      }
       g.append(s('text', { class: 'label', 'text-anchor': 'middle', dy: '0.35em', text: n.label }));
       if (isOut) g.append(s('text', { class: 'out-label', 'text-anchor': 'middle', y: NODE_R + 20, text: 'output' }));
       gNodes.append(g);
@@ -339,6 +353,14 @@ export function createEditor(): Editor {
     setHoverTarget(null);
     svg.classList.remove('dragging');
     render();
+  }
+
+  /** Adds an edge, or explains why not (edges into input nodes are refused). */
+  function tryAddEdge(from: NodeId, to: NodeId, sign: Sign): void {
+    if (!store.addEdge(from, to, sign)) {
+      const lbl = store.node(to)?.label ?? '';
+      showToast(`${lbl} is an input node: it follows its own signal and cannot be regulated`);
+    }
   }
 
   // ---------- pending edge (after an edge chip was dropped on its source) ----------
@@ -474,7 +496,7 @@ export function createEditor(): Editor {
       const target = nodeAt(p);
       const pe = pending;
       cancelPending();
-      if (target) store.addEdge(pe.source, target.id, pe.sign);
+      if (target) tryAddEdge(pe.source, target.id, pe.sign);
       ev.preventDefault();
       return;
     }
@@ -542,7 +564,7 @@ export function createEditor(): Editor {
     }
     if (d.kind === 'edge' && !d.fromChip) {
       const target = nodeAtClient(ev.clientX, ev.clientY);
-      if (d.source && target) store.addEdge(d.source, target.id, d.sign);
+      if (d.source && target) tryAddEdge(d.source, target.id, d.sign);
       endDrag();
     }
   });

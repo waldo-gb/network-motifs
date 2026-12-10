@@ -29,7 +29,7 @@ describe('LaTeX', () => {
     expect(y.symbolic).toContain('- \\alpha_{Y} \\, Y');
   });
   it('linear inhibition appears as the sink −k_{XY} X Y', () => {
-    const m = motif([node('a', 'X'), node('b', 'Y', { beta: 2 })], [edge('e1', 'a', 'b', { sign: 'inh', kind: 'linear', k: 0.25 })]);
+    const m = motif([node('a', 'X'), node('b', 'Y', { beta: 2 })], [edge('e1', 'a', 'b', { sign: 'inh', kind: 'linear', k: 0.25, term: 1 })]);
     const [, y] = api.equations(m);
     expect(y.symbolic).toContain('- k_{XY} \\, X \\, Y');
     expect(y.numeric).toContain('- 0.25 \\, X \\, Y');
@@ -50,11 +50,18 @@ describe('LaTeX', () => {
   });
   it('numeric values are compact and valid, including extreme magnitudes', () => {
     expect(fmtNum(0.5)).toBe('0.5');
-    expect(fmtNum(1 / 3)).toBe('0.333');
-    expect(fmtNum(1234.5)).toBe('1230');
+    expect(fmtNum(1 / 3)).toBe('0.3333');
+    expect(fmtNum(1.202)).toBe('1.202');
+    expect(fmtNum(1)).toBe('1');
+    expect(fmtNum(0.5)).toBe('0.5');
+    expect(fmtNum(0.85600001)).toBe('0.856');
+    expect(fmtNum(2.80049)).toBe('2.8');
+    expect(fmtNum(12346)).toBe('1.235 \\times 10^{4}');
+    expect(fmtNum(1234.4)).toBe('1234');
     expect(fmtNum(2e-5)).toBe('2 \\times 10^{-5}');
     expect(fmtNum(1e6)).toBe('10^{6}');
-    expect(fmtNum(9.996e7)).toBe('10^{8}');
+    expect(fmtNum(9.99996e7)).toBe('10^{8}');
+    expect(fmtNum(9.996e7)).toBe('9.996 \\times 10^{7}');
     const m = motif([node('a', 'X', { beta: 1e-7, alpha: 3e5, basal: 1e-9 }), node('b', 'Y')], [edge('e1', 'a', 'b', { K: 2.5e-6, n: 1.5 })]);
     for (const e of api.equations(m)) render(e.numeric);
     expect(api.equations(m)[1].numeric).toContain('\\left(2.5 \\times 10^{-6}\\right)^{1.5}');
@@ -83,9 +90,10 @@ describe('LaTeX helpers match equations()', () => {
   it('texParam / texEdgeParam are substrings of the symbolic equations', () => {
     for (const p of api.presets) {
       const m = p.build();
-      const eqs = api.equations(m);
+      const eqs = api.equations(m).map((e) => ({ ...e, symbolic: [e.symbolic, ...(e.defs ?? []).map((d) => d.symbolic)].join(' ') }));
       const lab = (id: string) => m.nodes.find((n) => n.id === id)!.label;
       m.nodes.forEach((nd, i) => {
+        if (nd.kind === 'input') return;
         for (const sym of ['beta', 'alpha', 'basal'] as const) expect(eqs[i].symbolic).toContain(api.texParam(sym, nd.label));
         expect(eqs[i].symbolic).toContain(`\\frac{d${api.texLabel(nd.label)}}{dt}`);
         noErrorNodes(api.texParam('x0', nd.label));

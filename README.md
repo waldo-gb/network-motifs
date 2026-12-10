@@ -52,8 +52,27 @@ npm run build      # typecheck + production build into dist/
     and overshoot are measured against the value at the end of the pulse.
   - **Overlay:** several time courses drawn together in a colour ramp, with the
     current value as a reference curve.
+- **Node types**:
+  - **species**: an ordinary ODE variable.
+  - **input**: an extra external signal, drawn as a rounded square.
+  - **switch**: a Goldbeter–Koshland covalent-modification switch that keeps
+    its value between 0 and 1.
+- **Logic per node**:
+  - AND and OR.
+  - **SUM**: weighted terms that are added together, each term a product of
+    regulators, with gate regulators multiplying the whole sum.
+  - **OCCUPANCY**: a shared binding site. Each regulator binds with its own K
+    and n, a cooperativity ω applies when two are bound together, and each
+    bound state has its own activity. An Occupancy plot shows each state's
+    fraction over time.
+- **Input signals**: constant, step, pulse, sine, square wave, or a sequence of
+  steps.
 - **Colour-blind-friendly palette**: ten colours, and nodes 6–10 are drawn with
   dash-dot lines.
+- **Paper models** in [`models/`](models/README.md), also in the Presets menu:
+  - Bessonnard 2014: exact ICM tristability model.
+  - Thompson 2022: NANOG/GATA6 co-binding.
+  - Kozachkov 2023: neuron–astrocyte write/read.
 - **Presets**:
   - simple regulation
   - negative and positive autoregulation

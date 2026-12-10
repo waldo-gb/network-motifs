@@ -1,19 +1,58 @@
 import type { Motif, SimResult } from '../model/types';
-import { breakpoints, inputAt, isPiecewiseConstant } from './input';
+import { inputAt, mergedBreakpoints } from './input';
 import { compileMotif } from './rhs';
+import { occFractions, occRegulators, occStates, stateActivity, stateLogCoop } from './occupancy';
 import { Dopri5 } from './solver';
 import { validate } from './validate';
 
 export const MAX_STEPS = 200_000;
+/** Extra step budget per signal breakpoint (see simulate). */
+export const STEPS_PER_PIECE = 100;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
-/** Max step size per SPEC §2: tEnd/50, and ≤ period/20 for sine input. */
+/** Max step size per SPEC §2: tEnd/50, and ≤ period/20 for any sine input (legacy I or input node). */
 export function maxStep(motif: Motif, tEnd: number): number {
   let hmax = tEnd / 50;
   const s = motif.input.signal;
   if (s.type === 'sine' && motif.input.nodeId != null && s.period > 0) hmax = Math.min(hmax, s.period / 20);
+  for (const nd of motif.nodes)
+    if (nd.kind === 'input' && nd.signal?.type === 'sine' && nd.signal.period > 0) hmax = Math.min(hmax, nd.signal.period / 20);
   return hmax;
+}
+
+/** Fractions of every binding state of each OCCUPANCY node on the grid (keys as in OccupancyParams). */
+export function occupancyOnGrid(
+  motif: Motif,
+  t: number[],
+  y: Record<string, number[]>,
+  input: number[],
+): Record<string, Record<string, number[]>> {
+  const out: Record<string, Record<string, number[]>> = {};
+  for (const nd of motif.nodes) {
+    if (nd.logic !== 'OCCUPANCY' || nd.kind === 'input') continue;
+    const regs = occRegulators(motif, nd);
+    const states = occStates(regs);
+    if (!states.length) continue;
+    const logC = states.map((st) => stateLogCoop(nd, regs, st));
+    const act = states.map((st) => stateActivity(nd, st));
+    const series = states.map(() => new Array<number>(t.length));
+    const x = new Float64Array(regs.length);
+    const fr = new Float64Array(states.length);
+    for (let j = 0; j < t.length; j++) {
+      regs.forEach((r, i) => {
+        x[i] = r.fromId === null ? input[j] : y[r.fromId][j];
+      });
+      occFractions(regs, states, logC, act, x, fr);
+      for (let s = 0; s < states.length; s++) series[s][j] = fr[s];
+    }
+    const rec: Record<string, number[]> = {};
+    states.forEach((st, s) => {
+      rec[st.key] = series[s];
+    });
+    out[nd.id] = rec;
+  }
+  return out;
 }
 
 /** Uniform output grid: t_j = j·tEnd/(N−1), t_0 = 0, t_{N−1} = tEnd exactly. */
@@ -39,6 +78,8 @@ export interface SimulateDebug {
   samples?: (number[] | null)[];
 }
 
+const fmtT = (t: number) => String(parseFloat(t.toPrecision(4)));
+
 export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
   const t0 = now();
   const stats = { steps: 0, rejected: 0, rhsEvals: 0, ms: 0 };
@@ -46,7 +87,7 @@ export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
   if (errors.length) {
     const y: Record<string, number[]> = {};
     for (const nd of motif.nodes ?? []) y[nd.id] = [];
-    return { ok: false, error: errors.map((e) => e.message).join('; '), t: [], y, input: [], stats };
+    return { ok: false, error: errors.map((e) => e.message).join('; '), t: [], y, input: [], occupancy: {}, stats };
   }
 
   const { tEnd, nPoints, rtol, atol } = motif.sim;
@@ -62,8 +103,7 @@ export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
   const solver = new Dopri5(model.rhs, n);
   const tmp = new Float64Array(n);
   const hmax = maxStep(motif, tEnd);
-  const cuts = [0, ...breakpoints(signal, 0, tEnd), tEnd];
-  const piecewise = isPiecewiseConstant(signal);
+  const cuts = [0, ...mergedBreakpoints(model.signals, 0, tEnd), tEnd];
   const stepTimes = debug?.stepTimes;
   const sampleTimes = debug?.sampleTimes ?? [];
   const samples: (number[] | null)[] = sampleTimes.map((s) => (s === 0 ? Array.from(model.y0) : null));
@@ -72,17 +112,21 @@ export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
   let ok = true;
   let error: string | undefined;
   let yCur: ArrayLike<number> = model.y0;
+  // Each piece restarts the integrator at a discontinuity (Hairer's hinit, as in v1). Error control,
+  // not the restart, dominates the cost per piece (carrying the last step size over saved < 5 %),
+  // so the step budget grows with the number of pieces instead; v1 results are unchanged (the budget only matters when it is exhausted).
+  const nPieces = cuts.length - 1;
+  const budget = MAX_STEPS + STEPS_PER_PIECE * (nPieces - 1);
 
   for (let p = 0; p + 1 < cuts.length; p++) {
     const a = cuts[p];
     const b = cuts[p + 1];
-    if (piecewise) model.useConstantInput(inputAt(signal, 0.5 * (a + b)));
-    else model.useSignal();
+    model.setPiece(a, b);
     const st = solver.integrate(
       a,
       yCur,
       b,
-      { rtol, atol, hmax, maxSteps: MAX_STEPS - stats.steps - stats.rejected },
+      { rtol, atol, hmax, maxSteps: budget - stats.steps - stats.rejected },
       (info) => {
         if (stepTimes) stepTimes.push(info.t);
         for (let q = 0; q < sampleTimes.length; q++) {
@@ -109,7 +153,10 @@ export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
     stats.rhsEvals += st.rhsEvals;
     if (!st.ok) {
       ok = false;
-      error = st.error;
+      error =
+        st.maxStepsReached && nPieces > 1000
+          ? `Too many signal switches: ${nPieces - 1} input breakpoints need more than ${budget} integration steps (stopped at t=${fmtT(st.t)}). Use a longer square-wave period, fewer steps or a shorter tEnd (or faster/stiff rates may be the cause).`
+          : st.error;
       break;
     }
     yCur = solver.state;
@@ -127,6 +174,15 @@ export function simulate(motif: Motif, debug?: SimulateDebug): SimResult {
     y[id] = Array.from(yg[i].subarray(0, len));
   });
   const input = t.map((s) => inputAt(signal, s));
+  // input nodes: value = signal(t) (their state-vector entry is not integrated)
+  motif.nodes.forEach((nd, i) => {
+    if (!model.isInput[i]) return;
+    y[nd.id] = t.map((s) => inputAt(nd.signal, s));
+    samples.forEach((smp, q) => {
+      if (smp) smp[i] = inputAt(nd.signal, sampleTimes[q]);
+    });
+  });
+  const occupancy = occupancyOnGrid(motif, t, y, input);
   stats.ms = now() - t0;
-  return ok ? { ok, t, y, input, stats } : { ok, error, t, y, input, stats };
+  return ok ? { ok, t, y, input, occupancy, stats } : { ok, error, t, y, input, occupancy, stats };
 }

@@ -7,11 +7,13 @@ import { createParamsPanel } from './params';
 import { createEquationsPanel } from './equations';
 import { TimeCoursePlot } from './plots';
 import { createSweepPanel } from './sweep';
+import { createOccupancyPanel } from './occupancy';
 
 export function createAnalysis(): HTMLElement {
   const params = createParamsPanel();
   const equations = createEquationsPanel();
   const tc = new TimeCoursePlot();
+  const occ = createOccupancyPanel();
 
   let lastSim: SimResult | null = null;
 
@@ -48,7 +50,7 @@ export function createAnalysis(): HTMLElement {
 
   // ---------- layout ----------
   const controlsCol = h('div', { class: 'controls-col', role: 'region', 'aria-label': 'Model parameters' }, params.el);
-  const resultsCol = h('div', { class: 'results-col', role: 'region', 'aria-label': 'Results' }, tcCard, equations.el, sweep.el);
+  const resultsCol = h('div', { class: 'results-col', role: 'region', 'aria-label': 'Results' }, tcCard, occ.el, equations.el, sweep.el);
   const body = h('div', { class: 'analysis-body' }, controlsCol, resultsCol);
   const placeholder = h(
     'div',
@@ -80,13 +82,14 @@ export function createAnalysis(): HTMLElement {
     try {
       r = api.simulate(store.motif);
     } catch (err) {
-      r = { ok: false, error: (err as Error).message, t: [], y: {}, input: [], stats: { steps: 0, rejected: 0, rhsEvals: 0, ms: 0 } };
+      r = { ok: false, error: (err as Error).message, t: [], y: {}, input: [], occupancy: {}, stats: { steps: 0, rejected: 0, rhsEvals: 0, ms: 0 } };
     }
     lastSim = r;
     simBanner.hidden = r.ok;
     simBanner.textContent = r.ok ? '' : `Simulation stopped: ${r.error ?? 'unknown error'}${r.t.length ? ' (showing partial data)' : ''}`;
     simStats.textContent = `${r.stats.steps} steps · ${r.stats.rejected} rejected · ${r.stats.ms.toFixed(1)} ms`;
     tc.update(store.motif, r);
+    occ.update(r);
   }
 
   // ---------- state handling ----------
@@ -115,6 +118,7 @@ export function createAnalysis(): HTMLElement {
     if (!fin) {
       built = false;
       lastSim = null;
+      occ.update(null);
       return;
     }
     if (stale) return;

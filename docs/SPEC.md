@@ -207,7 +207,9 @@ fields). All existing behavior and tests must be unchanged for v1 motifs.
   integrated, no incoming edges (validation error), may have any outgoing
   edges (any sign/kind/term). Counts toward the 10-node limit. Plotted dashed.
   In steady-state sweeps its signal is held constant at its "steady value":
-  `level` for constant/step/pulse/sine/square, last step's value for `steps`.
+  `level` for constant/step/pulse/sine, the time average duty·level +
+  (1−duty)·low for `square`, last step's value for `steps`. The legacy I(t)
+  uses the same rule.
   The legacy implicit input I(t) (`motif.input`) keeps working unchanged.
 - `switch` (Goldbeter–Koshland covalent modification, activity fraction 0..1):
   `dY/dt = b + β·F·(1−Y)/(Ka+1−Y) − vi·Y/(Ki+Y) − α·Y` with F from the node's
@@ -223,7 +225,9 @@ fields). All existing behavior and tests must be unchanged for v1 motifs.
   regulator e (Hill or linear edges; for linear use n = 1) binds with weight
   (x_e/K_e)^{n_e}; pairwise cooperativity ω (coop, default 1; ω < 1 =
   competition/eviction, ω > 1 = recruitment). Default activity of a state:
-  1 if it contains ≥ 1 activator and no inhibitor; 0 otherwise (empty site 0).
+  1 if it contains ≥ 1 activator and no inhibitor; 0 otherwise. The empty site
+  defaults to 0 if the node has any activating regulator, else 1 (a
+  repressor-only site acts like a constitutive promoter; no regulators → F = 1).
   F = Σ a_s w_s / Σ w_s. Validation: ≤ 4 regulators, activities in [0,1],
   ω in [1e-6, 1e6]. Linear-inhibition sinks still apply separately.
   SimResult.occupancy gives each state's fraction w_s/Σw on the grid.
@@ -274,3 +278,5 @@ exactly by the integrator.
    r·H·Pre/Ca + (1−r)·Value, fast). Expected: H, G grow only while writing;
    while reading, Out ≈ Σ v_t φ(k_t) / Σ φ(k_t), largely independent of the
    query amplitude (astrocytic normalization).
+
+Numeric LaTeX shows up to 4 significant figures with trailing zeros trimmed.

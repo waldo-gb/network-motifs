@@ -105,9 +105,28 @@ abstract class BasePlot {
         },
       };
       this.u = new uPlot(opts, data, this.el);
+      this.styleMarkers();
     } else {
       this.u.setData(data);
     }
+  }
+
+  /** Legend markers as line swatches with the series' real dash pattern (solid, dash-dot, dashed, dotted). */
+  private styleMarkers(): void {
+    const rows = this.u?.root.querySelectorAll<HTMLElement>('.u-legend tr.u-series');
+    rows?.forEach((row, i) => {
+      const spec = i > 0 ? this.specs[i - 1] : undefined;
+      const mk = row.querySelector<HTMLElement>('.u-marker');
+      if (!spec || !mk) return;
+      const da = spec.dash?.length ? ` stroke-dasharray="${spec.dash.join(' ')}"` : '';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="${spec.color}" stroke-width="2.4"${da}/></svg>`;
+      mk.style.border = '0';
+      mk.style.width = '22px';
+      mk.style.backgroundColor = 'transparent';
+      mk.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+      mk.style.backgroundRepeat = 'no-repeat';
+      mk.style.backgroundPosition = 'center';
+    });
   }
 
   protected clear(): void {
@@ -173,7 +192,7 @@ export class TimeCoursePlot extends BasePlot {
     this.withInput = !!m.input.nodeId;
     const specs: SeriesSpec[] = m.nodes.map((nd) => ({
       key: nd.id,
-      label: nd.id === m.outputNodeId ? `${nd.label} (output)` : nd.label,
+      label: `${nd.label}${nd.kind === 'input' ? ' (input)' : ''}${nd.id === m.outputNodeId ? ' (output)' : ''}`,
       color: nodeColor(m, nd.id),
       dash: nodeDash(m, nd.id),
       width: nd.id === m.outputNodeId ? 3 : 1.6,

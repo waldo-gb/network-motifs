@@ -353,3 +353,129 @@ All of B1–B7 plus the tTarget note done.
 - tsc, 94 tests (+1 skipped) and the build are clean.
 - In the browser (the user's dev server): toggle preset, then the "Sweep beta X" slider button, then Steady mode shows hysteresis (max Δ 4.65 at β_X = 5.22), matching the reviewer's true bistable window 3.27–5.85. No console errors.
 - README updated for 10 nodes and the parameter sweep.
+
+---
+
+# v3: richer semantics + paper models
+
+## 34. User request
+
+The user asked to extend the app so the Bessonnard 2014 ICM model can be written exactly, and to add what is needed for shared enhancer occupancy (Thompson 2022). They want JSON models for:
+- Bessonnard 2014;
+- the Thompson co-binding network;
+- a write/read neuron–astrocyte (tripartite synapse) network after Kozachkov 2023, approximate and simple.
+
+**[USER]** Occupancy: **binding-state model** with occupancy plots. Transformer: **1 hidden neuron, 8 nodes**.
+
+## 35. Manager: spec + contract (commit 85e9ab1)
+
+- SPEC §7.
+- Node kinds: species, input (clamped signal node), switch (Goldbeter–Koshland).
+- Logic: SUM (weighted sum of product groups plus gates) and OCCUPANCY (thermodynamic shared site with pairwise ω and per-state activity).
+- Signals: square and steps.
+- SimResult.occupancy; new ParamRefs; EquationLatex.defs; occupancyStates/Pairs.
+- Motif version 2 (v1 still loads).
+
+## 36. Manager → Math agent (v3 brief, condensed)
+
+> - Implement §7 with no per-call allocation; exact breakpoints for all signals.
+> - Bessonnard mapped exactly (G and N SUM with gate; FR SUM; ERK switch with AND of FR (linear) and Fp (Hill n=1, K=Kd)). Cross-check vs SciPy of eqs S1–S4 and locate the tristable Fp window.
+> - Thompson: phenomenological OCCUPANCY CREs (Epi: ω<1, poised co-bound; PrE: ω>1 recruitment).
+> - Kozachkov: 8 nodes, read-out ≈ Σvφ/Σφ, independent of query amplitude.
+> - Models go in models/ and in presets; tests for all of it.
+
+## 37. Manager → Frontend agent (v3 brief, condensed)
+
+> - Kind and logic selectors; SUM term and weight controls; OCCUPANCY ω and activity controls.
+> - Input-node signal editor (square, steps table); refuse edges into input nodes.
+> - Shapes for input and switch nodes; defs in equations; Occupancy plot; grouped presets; sweep buttons for the new params.
+
+## 38. Frontend agent → Manager (v3 report, condensed)
+
+- New `signal.ts` (shared signal editor incl. square and a steps table), `paramui.ts` (kind/logic/term selectors and a listParams-backed control factory), `occupancy.ts` (occupancy card with CSV/PNG).
+- Kind/logic selectors; switch Ka/vi/Ki; SUM w1..w4 and per-edge term; OCC ω/activity sliders; sweep buttons everywhere.
+- Input nodes are rounded squares, switch nodes have a double ring; edges into input nodes are refused with a toast.
+- Defs render in equations; input nodes long-dashed; legend swatches show the real dash patterns; presets grouped into Classic / Paper models.
+- Browser: all three paper presets load and simulate. Thompson's occupancy card shows ∅, then a NANOG phase, then GATA6-bound. Kind/logic switching works; the steps editor works; edges into inputs are refused.
+- At report time the math agent was still mid-work; one tsc error was in its in-progress test file.
+
+## 39. Math agent → Manager (v3 report, condensed)
+
+127 pass, 2 skipped; tsc clean; contract unchanged.
+- v1 presets and files are reproduced bit-for-bit (reference digests in tests/fixtures/v1_reference.json).
+- Input nodes: held in state with derivative 0 and overwritten by the signal. Breakpoints from all signals are merged.
+- OCCUPANCY is computed with log-sum-exp and preallocated buffers. GK switch values are clamped.
+- **Bessonnard:**
+  - exact, ≤2.5e-6 abs vs SciPy LSODA;
+  - tristable Fp ≈ 0.058–0.066 (paper 0.057–0.066); Epi stable to ~0.100 (paper 0.103); PrE from ~0.054 (paper 0.053).
+- **Thompson:**
+  - Epi CRE ω=0.3, co-bound activity 0.1; PrE CRE ω=200;
+  - co-bound at Epi CRE 0.71 at 2 h → 0.05 at 8 h;
+  - NANOG at Epi CRE 0.96 → 0.05 by 8 h;
+  - Pdgfra rises; NANOG at PrE CRE peaks at 0.84 at ~1 h, then 0.07 at 8 h.
+- **Kozachkov:** reads 0.7002 / 0.6993 vs expected 0.700 for a 4× different query strength; Out = Value while writing.
+- Perf: paper models 0.2–1.6 ms.
+
+## 40. Reviewer → Manager (v3 review, condensed)
+
+**Verdict: nothing blocks shipping.**
+
+- **Bessonnard is exact:**
+  - RHS matches to 2e-14;
+  - 36 trajectories vs Radau 1e-12 agree to 5.8e-8;
+  - independent fixed points: ICM 0.05751–0.06628, Epi < 0.10316, PrE > 0.05332, matching the paper's 0.057–0.066 / 0.103 / 0.053.
+- **New semantics:**
+  - 40 random motifs with every kind/logic/signal: RHS 2e-13, trajectories 4.5e-8, occupancy fractions 3e-15;
+  - LaTeX (with defs) matches the RHS to 1e-15;
+  - the v1 bit-for-bit claim was verified against an archive of 85e9ab1 (Object.is, 0 diffs).
+- **Thompson and Kozachkov** show the claimed behavior.
+
+Findings:
+- M1: an OCCUPANCY node with only repressors (or none) is silenced (empty-site activity 0).
+- M2: legacy steps input uses the hidden level in steady sweeps.
+- M3: square at the validation limit exceeds the step cap with a misleading "stiff" message.
+- M4: a switch with basal can exceed 1.
+- U1: stale occupancy keys are inherited by a reused edge id.
+- U2: auto-I can target an input node.
+- U3: steps-table t limit (1e6) vs validation (1e5); unsorted mid-edit.
+- U4: switching kind keeps α and x0>1.
+- D1: the Bessonnard description suggests steady sweeps show ICM (continuation never reaches it; Metrics final from the paper IC does).
+- D2: numeric LaTeX at 3 significant figures hides 1.202; ambiguous juxtaposition.
+- D3: descriptions should note the deviations (Thompson GATA6 stays at the Epi CRE; Kozachkov shows normalization, not selectivity).
+
+## 41. User decisions (v3 review)
+
+**[USER]**
+- OCCUPANCY empty site defaults to **1 when the node has no activators**.
+- Square steady value = **time average**.
+- Numeric equations show **up to 4 significant figures, trailing zeros trimmed**.
+
+Manager: the legacy I uses the same steady-value rule as input nodes. SPEC §7 updated.
+
+## 42. Math agent → Manager (v3 fix report, condensed)
+
+132 pass, 2 skipped; v1 still bit-identical.
+- M1: empty site = 1 without activators.
+- M2: steadyValue is used for the legacy I (the sweep core also passed the hidden level; fixed). Square uses the time average.
+- 4 significant figures, `\cdot` in defs, all a_s shown symbolically.
+- M3: step budget +100 per breakpoint, plus a clear "too many signal switches" message. It also found and fixed a **solver bug**: hinit underflowed (~1e-12) when restarting at late breakpoints with y≈0. It now floors at 1e3·eps·max(|t|,1).
+- M4: warning for a switch with basal.
+- D1/D3: descriptions corrected. A Thompson attempt to make GATA6 binding at the Epi CRE transient broke NANOG eviction, so the model is kept and the deviation stated.
+- Manager: fixed the stale ParamSweepResult comment in types.ts.
+- Manager: wrote models/README.md (the JSON has no description field).
+
+## 43. Frontend agent → Manager (v3 fix report, condensed)
+
+- U1: occupancy keys are pruned on edge/node delete and on I retarget. Browser: a reused e6 got defaults, not ω=200.
+- U2: auto I/output skip input nodes, and the I dropdowns exclude them.
+- U3: the steps table uses the validator's limits; typed t stays local until commit.
+- U4: setNodeKind applies switch defaults and restores the old values.
+
+## 44. Manager: final v3 check
+
+- tsc, 132 tests (+2 skipped) and the build are clean.
+- Browser:
+  - Thompson occupancy plot: NANOG-only falls; GATA6+NANOG peaks at ~2 h; GATA6 takes over.
+  - Kozachkov: Hebb/Astro grow only while writing; Out follows Value, then reads ≈0.7 for both queries.
+  - The one console error was a stale HMR load (constants are declared before use).
+- README and models/README.md updated.

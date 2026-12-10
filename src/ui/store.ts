@@ -121,11 +121,29 @@ class Store {
   private applyAutoIO(): void {
     const nodes = this.motif.nodes;
     const ids = new Set(nodes.map((n) => n.id));
-    // A deleted input/output node falls back to the default (first/last node).
+    // Input-kind nodes are never auto-picked (they cannot receive I, and follow a fixed signal).
+    const regular = nodes.filter((n) => n.kind !== 'input');
+    // A deleted input/output node falls back to the default (first/last regular node).
     if (this.motif.input.nodeId && !ids.has(this.motif.input.nodeId)) this.inputAuto = true;
     if (this.motif.outputNodeId && !ids.has(this.motif.outputNodeId)) this.outputAuto = true;
-    if (this.inputAuto) this.motif.input.nodeId = nodes[0]?.id ?? null;
-    if (this.outputAuto) this.motif.outputNodeId = nodes[nodes.length - 1]?.id ?? null;
+    if (this.inputAuto) this.retargetInput(regular[0]?.id ?? null);
+    if (this.outputAuto) this.motif.outputNodeId = regular[regular.length - 1]?.id ?? null;
+  }
+
+  /** Point the legacy input I at `id`, dropping the old target's occupancy keys that mention 'input'. */
+  private retargetInput(id: NodeId | null): void {
+    const old = this.motif.input.nodeId;
+    if (old && old !== id) this.pruneOccupancy(old, 'input');
+    this.motif.input.nodeId = id;
+  }
+
+  /** Remove OCCUPANCY ω/activity entries of node `nodeId` that mention regulator `reg` (edge id or 'input'),
+   *  so a later regulator with a reused id does not silently inherit them. */
+  private pruneOccupancy(nodeId: NodeId, reg: string): void {
+    const occ = this.node(nodeId)?.occupancy;
+    if (!occ) return;
+    for (const k of Object.keys(occ.coop ?? {})) if (k.split('|').includes(reg)) delete occ.coop[k];
+    for (const k of Object.keys(occ.activity ?? {})) if (k.split('+').includes(reg)) delete occ.activity[k];
   }
 
   moveNode(id: NodeId, x: number, y: number): void {
@@ -152,6 +170,7 @@ class Store {
   deleteNode(id: NodeId): void {
     const m = this.motif;
     m.nodes = m.nodes.filter((n) => n.id !== id);
+    for (const e of m.edges) if (e.from === id && e.to !== id) this.pruneOccupancy(e.to, e.id);
     m.edges = m.edges.filter((e) => e.from !== id && e.to !== id);
     this.applyAutoIO();
     const sel = this.selection;
@@ -160,7 +179,8 @@ class Store {
   }
 
   setInputNode(id: NodeId | null): void {
-    this.motif.input.nodeId = id;
+    if (id && this.node(id)?.kind === 'input') return;
+    this.retargetInput(id);
     this.inputAuto = false;
     this.emit('structure');
   }
@@ -172,8 +192,10 @@ class Store {
   }
 
   // ---------- edges ----------
-  /** Creates edge from→to; if it already exists, updates its sign. Returns the edge. */
-  addEdge(from: NodeId, to: NodeId, sign: Sign): MotifEdge {
+  /** Creates edge from→to; if it already exists, updates its sign. Returns the edge, or null if refused
+   *  (edges into input-kind nodes are not allowed). */
+  addEdge(from: NodeId, to: NodeId, sign: Sign): MotifEdge | null {
+    if (this.node(to)?.kind === 'input') return null;
     const existing = this.motif.edges.find((e) => e.from === from && e.to === to);
     if (existing) {
       existing.sign = sign;
@@ -189,7 +211,9 @@ class Store {
   }
 
   deleteEdge(id: EdgeId): void {
-    this.motif.edges = this.motif.edges.filter((e) => e.id !== id);
+    const e = this.edge(id);
+    if (e) this.pruneOccupancy(e.to, e.id);
+    this.motif.edges = this.motif.edges.filter((x) => x.id !== id);
     if (this.selection?.id === id) this.selection = null;
     this.emit('structure');
   }

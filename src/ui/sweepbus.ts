@@ -24,5 +24,15 @@ export function refKey(r: ParamRef): string {
       return `inputEdge:${r.key}`;
     case 'signal':
       return `signal:${r.key}`;
+    case 'nodeSignal':
+      return `nodeSignal:${r.nodeId}:${r.key}`;
+    case 'switch':
+      return `switch:${r.nodeId}:${r.key}`;
+    case 'termWeight':
+      return `termWeight:${r.nodeId}:${r.term}`;
+    case 'coop':
+      return `coop:${r.nodeId}:${r.pair}`;
+    case 'activity':
+      return `activity:${r.nodeId}:${r.state}`;
   }
 }

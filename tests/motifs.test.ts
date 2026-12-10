@@ -1,3 +1,4 @@
+import { defaultSignal } from '../src/model/defaults';
 import { describe, expect, it } from 'vitest';
 import { api } from '../src/api';
 import type { Motif } from '../src/model/types';
@@ -6,8 +7,8 @@ import { crossing, edge, motif, node } from './helpers';
 const preset = (id: string): Motif => api.presets.find((p) => p.id === id)!.build();
 
 describe('presets', () => {
-  it('has the 7 presets of SPEC §5, all valid and simulating without error', () => {
-    expect(api.presets.map((p) => p.id)).toEqual(['simple', 'nar', 'par', 'c1ffl', 'i1ffl', 'repressilator', 'toggle']);
+  it('has the 7 presets of SPEC §5 plus the 3 paper models, all valid and simulating without error', () => {
+    expect(api.presets.map((p) => p.id)).toEqual(['simple', 'nar', 'par', 'c1ffl', 'i1ffl', 'repressilator', 'toggle', 'bessonnard2014', 'thompson2022', 'kozachkov2023']);
     for (const p of api.presets) {
       const m = p.build();
       expect(api.validate(m).filter((i) => i.level === 'error')).toEqual([]);
@@ -93,8 +94,8 @@ describe('presets', () => {
         nar ? [edge('e1', 'y', 'y', { sign: 'inh', K: 0.1, n: 2 })] : [],
       );
       m.input.nodeId = 'y';
-      m.input.edge = { sign: 'act', kind: 'hill', K: 1, n: 1, k: 1 };
-      m.input.signal = { type: 'constant', level: 1, tOn: 0, tOff: 0, period: 1 };
+      m.input.edge = { sign: 'act', kind: 'hill', K: 1, n: 1, k: 1, term: 1 };
+      m.input.signal = { ...defaultSignal(), type: 'constant', level: 1, tOn: 0, tOff: 0, period: 1 };
       m.sim.tEnd = 30;
       m.sim.nPoints = 3000;
       return m;
