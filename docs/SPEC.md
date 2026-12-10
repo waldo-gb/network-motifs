@@ -191,3 +191,86 @@ parameter in the panel and scrolls to it.
   sequential color ramp with a legend showing the values; current parameter
   value highlighted if within range.
 - Log/linear y-axis toggle; CSV (`api.paramSweepToCSV`) and PNG export.
+
+## 7. v3: richer node/edge semantics (paper models)
+
+Motivation: exact Bessonnard et al. 2014 (Development 141:3637) ICM model;
+shared enhancer occupancy (Thompson et al. 2022, Nat Commun 13:4257);
+neuron–astrocyte write/read (Kozachkov et al. 2023, PNAS 120:e2219150120).
+Motif.version becomes 2; version-1 files load with defaults for every new field
+(kind 'species', term 1, termWeights [1,1,1,1], empty occupancy, default signal
+fields). All existing behavior and tests must be unchanged for v1 motifs.
+
+### 7.1 Node kinds
+- `species` (default): ODE as in §1.
+- `input`: value = signal(t) from `node.signal` (all signal types). Not
+  integrated, no incoming edges (validation error), may have any outgoing
+  edges (any sign/kind/term). Counts toward the 10-node limit. Plotted dashed.
+  In steady-state sweeps its signal is held constant at its "steady value":
+  `level` for constant/step/pulse/sine/square, last step's value for `steps`.
+  The legacy implicit input I(t) (`motif.input`) keeps working unchanged.
+- `switch` (Goldbeter–Koshland covalent modification, activity fraction 0..1):
+  `dY/dt = b + β·F·(1−Y)/(Ka+1−Y) − vi·Y/(Ki+Y) − α·Y` with F from the node's
+  logic. Defaults Ka = Ki = 0.1, vi = 1, α = 0, x0 = 0. Clamp (1−Y) and Y to
+  [0,1] inside the rate terms for robustness.
+
+### 7.2 New logic
+- `SUM`: `F = (Σ_{g=1..4} w_g · Π_{e: term=g} f_e) · Π_{e: term=0} f_e`.
+  Empty groups contribute 0; if no edge has term ≥ 1 the sum is 1. f_e are the
+  usual per-edge factors (Hill act/inh, linear act). Linear-inhibition edges
+  remain mass-action sinks regardless of term.
+- `OCCUPANCY`: shared binding site (see types.ts `OccupancyParams`). Each
+  regulator e (Hill or linear edges; for linear use n = 1) binds with weight
+  (x_e/K_e)^{n_e}; pairwise cooperativity ω (coop, default 1; ω < 1 =
+  competition/eviction, ω > 1 = recruitment). Default activity of a state:
+  1 if it contains ≥ 1 activator and no inhibitor; 0 otherwise (empty site 0).
+  F = Σ a_s w_s / Σ w_s. Validation: ≤ 4 regulators, activities in [0,1],
+  ω in [1e-6, 1e6]. Linear-inhibition sinks still apply separately.
+  SimResult.occupancy gives each state's fraction w_s/Σw on the grid.
+
+### 7.3 New signal types
+- `square`: `low` before tOn; from tOn, period `period`, high (`level`) for the
+  first `duty`·period of each cycle, `low` otherwise. Breakpoints at every edge
+  (handle many breakpoints efficiently; validation: tEnd/period ≤ 5000).
+- `steps`: piecewise constant from a list of (t, value); breakpoints at each t.
+All breakpoints of all input signals (legacy I and every input node) are hit
+exactly by the integrator.
+
+### 7.4 UI
+- Node inspector: kind (Species / Input / Switch); for Input: signal editor
+  (same as the input panel, including square duty/low and a small table editor
+  for steps). Input nodes drawn as rounded squares; switch nodes with a double
+  ring. Incoming edges to input nodes are refused in the editor.
+- Logic selector per node: AND / OR / SUM / OCCUPANCY.
+  - SUM: each incoming edge shows a term selector (gate, 1–4) and the node card
+    shows sliders for w1..w4 (only for used groups).
+  - OCCUPANCY: node card lists ω per regulator pair and activity per state
+    (labels like "∅", "NANOG", "GATA6 + NANOG"), using api.occupancyStates /
+    occupancyPairs.
+- Equations: render EquationLatex.defs lines under the node's equation.
+- Time course: input nodes dashed. New "Occupancy" plot (below the time course,
+  shown when any OCCUPANCY node exists): node selector, one line per state
+  fraction (0..1).
+- Parameter sweep: all new parameters available via listParams (sweep buttons
+  included).
+
+### 7.5 Paper models (JSON in `models/`, also offered as presets)
+1. `bessonnard2014_icm.json` — exact single-cell model (Eqs S1–S4, Table S1
+   wild type), Fp = legacy input I (constant), nodes Gata6, Nanog, Fgfr2, ERK
+   (switch). x0: G = N = 0, FR = 2.8, ERK = 0.25. Must reproduce tristability
+   (ICM, Epi, PrE steady states) over an intermediate Fp range (Fig. S3).
+2. `thompson2022_cobinding.json` — Dox-induced GATA6 (legacy input step)
+   driving GATA6; NANOG gene with an OCCUPANCY Epi CRE (NANOG act, GATA6 inh,
+   ω < 1, co-bound state poised/low activity); Epi target (e.g. Sox2) on the
+   same CRE logic; PrE target (e.g. Pdgfra) with an OCCUPANCY PrE CRE (GATA6
+   act, NANOG, ω > 1 so evicted NANOG is recruited). Hours as time unit.
+   Expected: transient co-bound state at the Epi CRE, then NANOG eviction and
+   Epi repression; PrE activation; transient NANOG co-occupancy at the PrE CRE.
+3. `kozachkov2023_write_read.json` — 8 nodes: inputs Token (key during write,
+   query during read; `steps`), Value (`steps`), Read (r: 0 = write, 1 = read;
+   `steps` or `square`); Pre (hidden neuron h = φ(token), Hill), Hebb weight H
+   (dH/dt ∝ (1−r)·Pre·Value), Astro memory G (dG/dt ∝ (1−r)·Pre, presynaptic
+   plasticity), Ca (astrocyte process p ∝ G·Pre, fast), Out (SUM:
+   r·H·Pre/Ca + (1−r)·Value, fast). Expected: H, G grow only while writing;
+   while reading, Out ≈ Σ v_t φ(k_t) / Σ φ(k_t), largely independent of the
+   query amplitude (astrocytic normalization).

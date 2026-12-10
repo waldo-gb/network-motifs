@@ -6,7 +6,28 @@ export type EdgeId = string;
 
 export type Sign = 'act' | 'inh';
 export type EdgeKind = 'hill' | 'linear';
-export type Logic = 'AND' | 'OR';
+export type Logic = 'AND' | 'OR' | 'SUM' | 'OCCUPANCY';
+/** species: normal ODE variable. input: clamped to its own signal(t), not integrated, no incoming edges.
+ *  switch: covalent-modification (Goldbeter–Koshland) activity fraction in [0,1]. See SPEC §7. */
+export type NodeKind = 'species' | 'input' | 'switch';
+
+/** Goldbeter–Koshland switch parameters (kind 'switch'):
+ *  dY/dt = basal + beta·F·(1−Y)/(Ka+1−Y) − vi·Y/(Ki+Y) − alpha·Y   (total = 1) */
+export interface SwitchParams {
+  Ka: number;           // Michaelis constant of activation (relative to total)
+  vi: number;           // max inactivation rate
+  Ki: number;           // Michaelis constant of inactivation
+}
+
+/** Shared binding-site (thermodynamic) model (logic 'OCCUPANCY').
+ *  Regulator keys: edge id, or 'input' for the implicit input edge.
+ *  A state is a set of bound regulators; state key = sorted regulator keys joined by '+', '' = empty site.
+ *  Statistical weight w_s = Π_{e∈s} (x_e/K_e)^{n_e} · Π_{pairs {a,b}⊆s} coop[a|b].
+ *  F = Σ_s activity[s]·w_s / Σ_s w_s. At most 4 regulators (16 states). */
+export interface OccupancyParams {
+  coop: Record<string, number>;      // key "a|b" (a<b lexicographically); missing = 1 (independent)
+  activity: Record<string, number>;  // per state key in [0,1]; missing = default from signs (see SPEC §7)
+}
 
 export interface MotifNode {
   id: NodeId;
@@ -18,6 +39,11 @@ export interface MotifNode {
   basal: number;        // leak production
   x0: number;           // initial condition
   logic: Logic;
+  kind: NodeKind;
+  signal: InputSignal;            // kind 'input' only: the node's value is signal(t)
+  switchParams: SwitchParams;     // kind 'switch' only
+  termWeights: number[];          // logic 'SUM': weight of term groups 1..4 (length 4)
+  occupancy: OccupancyParams;     // logic 'OCCUPANCY'
 }
 
 export interface EdgeParams {
@@ -26,6 +52,7 @@ export interface EdgeParams {
   K: number;            // Hill threshold / linear scale (act: x/K)
   n: number;            // Hill coefficient (hill only)
   k: number;            // mass-action rate (linear inh only)
+  term: number;         // logic 'SUM' only: 0 = gate (multiplies the whole sum), 1..4 = term group (factors in a group multiply)
 }
 
 export interface MotifEdge extends EdgeParams {
@@ -34,7 +61,7 @@ export interface MotifEdge extends EdgeParams {
   to: NodeId;           // from === to allowed (self-loop)
 }
 
-export type SignalType = 'constant' | 'step' | 'pulse' | 'sine';
+export type SignalType = 'constant' | 'step' | 'pulse' | 'sine' | 'square' | 'steps';
 
 export interface InputSignal {
   type: SignalType;
@@ -42,6 +69,9 @@ export interface InputSignal {
   tOn: number;
   tOff: number;
   period: number;
+  duty: number;         // square: fraction of each period at `level` (0..1); square starts high at tOn, `low` before tOn and in off-phases
+  low: number;          // square: off value
+  steps: { t: number; value: number }[];  // steps: value of the last step with step.t ≤ t; 0 before the first step; sorted by t
 }
 
 export interface InputSpec {
@@ -58,7 +88,7 @@ export interface SimSettings {
 }
 
 export interface Motif {
-  version: 1;
+  version: 2;           // fromJSON also accepts version 1 files and fills the new fields with defaults
   nodes: MotifNode[];
   edges: MotifEdge[];
   input: InputSpec;
@@ -71,7 +101,8 @@ export interface SimResult {
   error?: string;
   t: number[];                  // uniform grid (partial if !ok)
   y: Record<NodeId, number[]>;  // per node, same length as t
-  input: number[];              // I(t) on the grid
+  input: number[];              // I(t) on the grid (input nodes' values are in y)
+  occupancy: Record<NodeId, Record<string, number[]>>; // OCCUPANCY nodes: fraction of each state (key as in OccupancyParams) on the grid
   stats: { steps: number; rejected: number; rhsEvals: number; ms: number };
 }
 
@@ -95,6 +126,7 @@ export interface EquationLatex {
   nodeId: NodeId;
   symbolic: string;     // e.g. \frac{dY}{dt} = b_Y + \beta_Y \frac{X^{n_{XY}}}{...} - \alpha_Y Y
   numeric: string;      // same with current numeric values substituted
+  defs?: { symbolic: string; numeric: string }[]; // extra definition lines (e.g. occupancy partition function), rendered under the equation
 }
 
 export interface Preset {
@@ -116,7 +148,12 @@ export type ParamRef =
   | { target: 'node'; nodeId: NodeId; key: 'beta' | 'alpha' | 'basal' | 'x0' }
   | { target: 'edge'; edgeId: EdgeId; key: 'K' | 'n' | 'k' }
   | { target: 'inputEdge'; key: 'K' | 'n' | 'k' }
-  | { target: 'signal'; key: 'level' | 'tOn' | 'tOff' | 'period' };
+  | { target: 'signal'; key: 'level' | 'tOn' | 'tOff' | 'period' | 'duty' | 'low' }
+  | { target: 'nodeSignal'; nodeId: NodeId; key: 'level' | 'tOn' | 'tOff' | 'period' | 'duty' | 'low' }
+  | { target: 'switch'; nodeId: NodeId; key: 'Ka' | 'vi' | 'Ki' }
+  | { target: 'termWeight'; nodeId: NodeId; term: number }
+  | { target: 'coop'; nodeId: NodeId; pair: string }
+  | { target: 'activity'; nodeId: NodeId; state: string };
 
 export interface ParamInfo {
   ref: ParamRef;
@@ -200,6 +237,10 @@ export interface MathApi {
   toCSV(motif: Motif, result: SimResult): string;                  // header: t,I,<labels...>
   sweepToCSV(motif: Motif, result: SweepResult): string;
   paramSweepToCSV(motif: Motif, result: ParamSweepResult): string; // steady: <param>,<label>_fwd,<label>_bwd...; metrics: <param>,<label>_<metric>...; overlay: t,<label>@<value>... ; escaped           // header: I,<label>_fwd,<label>_bwd,... ; cells escaped vs formula injection
+
+  // occupancy helpers
+  occupancyStates(motif: Motif, nodeId: NodeId): { key: string; label: string; regulators: string[]; defaultActivity: number }[]; // all 2^k states, '' first
+  occupancyPairs(motif: Motif, nodeId: NodeId): { key: string; label: string }[];  // all regulator pairs "a|b"
 
   // LaTeX helpers so UI parameter labels match the equations exactly
   texLabel(label: string): string;                                 // escaped node label, e.g. "X" or "\mathrm{X1}"
