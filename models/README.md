@@ -120,3 +120,32 @@ retrieves. It has 12 nodes.
 - **Deviations from the paper:**
   - Out is silent while writing; the Value pass-through is omitted.
   - The skip term of Eq. 6 is omitted.
+
+## `astrocyte_memory_switch.json`
+
+A 4-node neuron–astrocyte memory switch, simplified from Kozachkov et al. 2023.
+It is listed with the classic motifs in the Presets menu.
+
+- **Nodes:**
+  - Pre (input): presynaptic rate.
+  - NM (input): neuromodulator, 0 = write and 1 = read.
+  - Astro: astrocyte memory, β = 1, α = 0.001.
+  - Post: output, β = 100, α = 20.
+- **Edges:**
+  - Pre → Post, Pre → Astro and Astro ⊣ Post (K = 2, n = 1) form an IFFL.
+  - NM ⊣ Astro (K = 0.1, n = 4) is the write/read switch.
+- **Equations:**
+  - dAstro/dt = Pre·0.1⁴/(0.1⁴+NM⁴) − 0.001·Astro.
+  - dPost/dt = 100·Pre·2/(2+Astro) − 20·Post, so Post ≈ 10·Pre/(2+Astro).
+- **Behavior (simulated):**
+  - **Write burst 1:** Post peaks at 4.56, then falls to 1.69 as Astro reaches 3.99.
+  - **Write burst 2:** Post peaks at 1.61, then falls to 1.01 as Astro reaches 7.96.
+  - **Read probes:** Pre = 1 gives Post ≈ 1.00–1.01 and stays flat. Pre = 2 gives Post ≈ 2.03.
+  - **Astro while reading:** falls from 7.95 to 7.81 between t = 12 and 30.
+- **Control:** with NM = 0 throughout, the probes keep writing:
+  - probe 1: 0.98 → 0.72;
+  - probe 2: 0.71 → 0.56;
+  - probe 3: 1.09 → 0.78.
+- **Limits:**
+  - Probe strength is not normalized.
+  - Only total synaptic use is stored.

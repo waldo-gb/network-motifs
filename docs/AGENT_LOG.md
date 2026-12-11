@@ -490,3 +490,10 @@ Manager: the legacy I uses the same steady-value rule as input nodes. SPEC §7 u
   - 136 tests pass (2 skipped); tsc and build are clean.
   - Reads 0.3433 / 0.8565 / 0.3432 / 0.6002 vs 0.343 / 0.857 / 0.343 / 0.600 analytic.
   - Browser: 12/12 nodes; the preset runs with no new errors.
+
+## 46. Manager: 4-node neuron–astrocyte memory switch
+
+- Added at the user's request (their partner's design for the talk): preset `astroswitch` and `models/astrocyte_memory_switch.json`.
+- Tests check the write pulse, cumulative writing, flat read probes and the NM = 0 control.
+- The simulation matches the partner's hand values to within 0.03.
+- Checks: 140 tests pass (2 skipped); build clean; the browser shows no console errors.

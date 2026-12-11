@@ -73,6 +73,8 @@ npm run build      # typecheck + production build into dist/
   - Bessonnard 2014: exact ICM tristability model.
   - Thompson 2022: NANOG/GATA6 co-binding.
   - Kozachkov 2023: neuron–astrocyte write/read, with 1 feature neuron (normalization) and 2 feature neurons (query-selective attention, 12 nodes).
+  - A 4-node neuron–astrocyte memory switch: an incoherent feed-forward loop whose
+    astrocyte memory is gated by a neuromodulator (write, then read out as synaptic gain).
 - **Presets**:
   - simple regulation
   - negative and positive autoregulation

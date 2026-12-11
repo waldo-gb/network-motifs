@@ -424,6 +424,33 @@ export function kozachkov2023two(): Motif {
   );
 }
 
+const ASTRO_SWITCH_DESCRIPTION =
+  'Neuron–astrocyte memory switch (4 nodes), simplified from Kozachkov et al. 2023 (PNAS 120:e2219150120). ' +
+  'Pre → Post, Pre → Astro and Astro ⊣ Post form an incoherent feed-forward loop; the neuromodulator NM ⊣ Astro is the write/read switch (the paper\'s r). ' +
+  'Write (NM = 0): Astro adds up presynaptic activity and Post adapts (pulse, then decay). ' +
+  'Read (NM = 1 from t = 12): Astro is frozen and Post ≈ 10·Pre/(2 + Astro) relays probes with a gain set by what was written ' +
+  '(about 1 after writing vs 5 unwritten). Probes: Pre = 1 at t = 14–18 and 20–24, Pre = 2 at t = 26–30. ' +
+  'Control: set NM to 0 throughout and the probes keep writing. Limits: probe strength is not normalized, and only total use is stored.';
+
+export function astroSwitch(): Motif {
+  const st = (pts: [number, number][]) => ({ type: 'steps' as const, steps: pts.map(([t, value]) => ({ t, value })) });
+  return build(
+    [
+      { label: 'Pre', x: 100, y: 120, kind: 'input', signal: st([[1, 1], [5, 0], [7, 1], [11, 0], [14, 1], [18, 0], [20, 1], [24, 0], [26, 2], [30, 0]]) },
+      { label: 'NM', x: 100, y: 320, kind: 'input', signal: st([[12, 1]]) },
+      { label: 'Astro', x: 300, y: 320, beta: 1, alpha: 1e-3 },
+      { label: 'Post', x: 480, y: 120, beta: 100, alpha: 20 },
+    ],
+    [
+      { from: 'Pre', to: 'Post', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Pre', to: 'Astro', sign: 'act', kind: 'linear', K: 1 },
+      { from: 'Astro', to: 'Post', sign: 'inh', K: 2, n: 1 },
+      { from: 'NM', to: 'Astro', sign: 'inh', K: 0.1, n: 4 },
+    ],
+    { input: null, output: 'Post', tEnd: 32, nPoints: 3201 },
+  );
+}
+
 export const presets: Preset[] = [
   {
     id: 'simple',
@@ -595,5 +622,11 @@ export const presets: Preset[] = [
     name: 'Kozachkov 2023 write/read, 2 feature neurons (attention)',
     description: KOZACHKOV2_DESCRIPTION,
     build: () => kozachkov2023two(),
+  },
+  {
+    id: 'astroswitch',
+    name: 'Neuron–astrocyte memory switch (4 nodes, write/read)',
+    description: ASTRO_SWITCH_DESCRIPTION,
+    build: () => astroSwitch(),
   },
 ];

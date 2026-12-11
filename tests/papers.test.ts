@@ -11,6 +11,7 @@ const FILES: Record<string, string> = {
   thompson2022: 'thompson2022_cobinding.json',
   kozachkov2023: 'kozachkov2023_write_read.json',
   kozachkov2023two: 'kozachkov2023_attention_2neuron.json',
+  astroswitch: 'astrocyte_memory_switch.json',
 };
 const preset = (id: string) => api.presets.find((p) => p.id === id)!.build();
 const fsMod = async () =>
@@ -157,5 +158,45 @@ describe('Kozachkov 2023, 2 feature neurons', () => {
   it('memories stop changing while reading', () => {
     for (const l of ['Hebb1', 'Hebb2', 'Astro1', 'Astro2'])
       expect(Math.abs(v(l, 27.9) - v(l, 10.6)) / v(l, 10.6)).toBeLessThan(0.02);
+  });
+});
+
+describe('Neuron–astrocyte memory switch (4 nodes)', () => {
+  const run = (control: boolean) => {
+    const m = preset('astroswitch');
+    if (control) m.nodes.find((n) => n.label === 'NM')!.signal.steps = [];
+    const r = api.simulate(m);
+    const id = (l: string) => m.nodes.find((n) => n.label === l)!.id;
+    const v = (l: string, t: number) => r.y[id(l)][idx(r, t)];
+    const peak = (a: number, b: number) => Math.max(...r.t.map((t, i) => (t >= a && t <= b ? r.y[id('Post')][i] : 0)));
+    return { v, peak };
+  };
+  const read = run(false), ctl = run(true);
+  const report = {
+    burst1: [read.peak(1, 5), read.v('Post', 4.99), read.v('Astro', 5)],
+    burst2: [read.peak(7, 11), read.v('Post', 10.99), read.v('Astro', 11)],
+    probes: [[14.3, 17.99], [20.3, 23.99], [26.3, 29.99]].map(([a, b]) => [read.v('Post', a), read.v('Post', b)]),
+    astro12_30: [read.v('Astro', 12), read.v('Astro', 30)],
+    control: [[14.3, 17.99], [20.3, 23.99], [26.3, 29.99]].map(([a, b]) => [ctl.v('Post', a), ctl.v('Post', b)]),
+  };
+  if (env.REPORT === '1') console.log(JSON.stringify(report));
+  it('writes: an IFFL pulse that adapts, cumulative across bursts', () => {
+    expect(report.burst1[0]).toBeGreaterThan(4.3);
+    expect(report.burst1[1]).toBeCloseTo(10 / 6, 1);
+    expect(report.burst2[1]).toBeCloseTo(1.0, 1);
+    expect(report.burst2[2]).toBeCloseTo(8, 1);
+  });
+  it('reads: flat probes with gain set by the memory, without overwriting it', () => {
+    for (const [s, e] of report.probes.slice(0, 2)) {
+      expect(s).toBeCloseTo(1.0, 1);
+      expect(Math.abs(e - s)).toBeLessThan(0.01);
+    }
+    expect(report.probes[2][1]).toBeCloseTo(2.0, 1);
+    expect(report.astro12_30[1] / report.astro12_30[0]).toBeGreaterThan(0.97);
+  });
+  it('control (NM = 0): probes keep writing', () => {
+    expect(report.control[0][1]).toBeCloseTo(0.72, 1);
+    expect(report.control[1][1]).toBeCloseTo(0.56, 1);
+    expect(report.control[2][1]).toBeCloseTo(0.78, 1);
   });
 });
